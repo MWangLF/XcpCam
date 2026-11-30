@@ -5,6 +5,7 @@ using Dalamud.Plugin.Services;
 using System.Numerics;
 using XcpCam.BrioInterop;
 using XcpCam.Core;
+using XcpCam.Application;
 
 namespace XcpCam;
 
@@ -26,6 +27,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly SubWindow _constraintsWindow;
     private readonly SubWindow _brioWindow;
     private readonly BrioBridge _brio;
+    private readonly EditorSession _session;
     private bool _pathOpenBeforeGpose, _constraintsOpenBeforeGpose, _brioOpenBeforeGpose, _settingsOpenBeforeGpose;
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, ITargetManager targets, IClientState clientState,
@@ -42,10 +44,11 @@ public sealed class Plugin : IDalamudPlugin
         _brio = new BrioBridge(log);
         var overlay = new Overlay(gameGui, clientState, targets);
         var bones = new BoneSource(objects, targets, clientState);
-        _main = new MainWindow(targets, clientState, log, _brio, overlay, bones, config, () => pi.SavePluginConfig(config));
+        _session = new EditorSession(targets, clientState, log, _brio, bones);
+        _main = new MainWindow(targets, clientState, _brio, overlay, bones, config, () => pi.SavePluginConfig(config), _session);
         _overlayWindow = new OverlayWindow(_main.DrawOverlay, () => _main.OverlayWantsInput);
-        _viewportToolbar = new ViewportToolbarWindow(_main, clientState);
-        _miniTimeline = new MiniTimelineWindow(_main, clientState);
+        _viewportToolbar = new ViewportToolbarWindow(_main, clientState, _session);
+        _miniTimeline = new MiniTimelineWindow(_main, clientState, _session);
         _settingsWindow = new SettingsWindow(_main, open => _viewportToolbar.IsOpen = open);
         _pathWindow = new SubWindow(() => $"{I18n.T("window.path")}###xcpcam_path_window", new Vector2(680, 500), new Vector2(500, 360),
             () => config.UseBrioTheme, _main.DrawPathWindow);
@@ -114,7 +117,9 @@ public sealed class Plugin : IDalamudPlugin
     private void OnUpdate(IFramework framework)
     {
         _brio.Tick();
-        _main.FrameworkTick((float)framework.UpdateDelta.TotalSeconds);
+        bool gpose = _clientState.IsGPosing;
+        _main.UpdateGposeVisibility(gpose);
+        _session.Update(gpose, (float)framework.UpdateDelta.TotalSeconds);
     }
 
     private void Draw()
@@ -133,6 +138,7 @@ public sealed class Plugin : IDalamudPlugin
         _pi.UiBuilder.OpenConfigUi -= OpenSettings;
         _commands.RemoveHandler(Command);
         _main.Dispose();
+        _session.Dispose();
         _windows.RemoveAllWindows();
     }
 }

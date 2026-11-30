@@ -23,6 +23,7 @@ public sealed class BrioBridge
 
     private readonly IPluginLog _log;
     private Assembly? _asm;
+    private IServiceProvider? _services;
     private DateTime _nextResolve = DateTime.MinValue;
 
     private Func<string> _status = () => I18n.T("brio.bridge.disconnected");
@@ -32,13 +33,21 @@ public sealed class BrioBridge
     public List<string> Missing { get; } = [];
 
     // services
-    private object? _timeline, _cutscene, _config, _vcm;
+    private object? _timeline, _config, _vcm;
+    private CutscenePlayer? _cutscenePlayer;
 
     // types
     private Type? _tTimelineSvc, _tCutscene, _tXatFile, _tCamTimelineCap, _tTrack, _tCamKeyframe, _tCamComponents, _tInterp, _tCameraEntity, _tEntity, _tVirtualCamera;
 
-    public bool CanSync => _cutscene != null && _tXatFile != null && Has("CutsceneManager.CameraPath", "CutsceneManager.StartPlayback");
-    public bool CanBake => _tCamTimelineCap != null && _tTrack != null && _tCamKeyframe != null && Has("TimelineTrack.AddCameraKeyframe");
+    public bool CanSync => _cutscenePlayer != null && _tXatFile != null
+        && Has("CutsceneManager.CameraPath", "CutsceneManager.StartPlayback", "CutsceneManager.StopPlayback",
+            "CutsceneManager.IsRunning", "CutsceneManager.CameraSettings", "CutsceneCameraSettings.Loop", "CutsceneCameraSettings.EnableFOV");
+
+    public bool CanBake => _timeline != null && _vcm != null && _tCamKeyframe != null && _tCamComponents != null && _tInterp != null
+        && Has("TimelineService.ActiveHosts", "TimelineService.FrameMax", "TimelineService.AddToTimeline",
+            "TimelineService.RemoveFromTimeline", "TimelineService.ApplyCurrentFrame", "CameraTimelineCapability._track",
+            "TimelineTrack.Keyframes", "TimelineTrack.AddCameraKeyframe", "VirtualCameraManager.GetAllCameras",
+            "Entity.Capabilities", "CameraEntity.VirtualCamera", "VirtualCamera.FreeCamValues", "FreeCamValues.DelimitAngle");
 
     private readonly HashSet<string> _found = [];
     private bool Has(params string[] names) => names.All(_found.Contains);
@@ -53,20 +62,17 @@ public sealed class BrioBridge
 
         try
         {
-            var asm = AppDomain.CurrentDomain.GetAssemblies()
+            foreach(var asm in AppDomain.CurrentDomain.GetAssemblies()
                 .Where(a => a.GetName().Name == "Brio")
-                .OrderByDescending(a => a.GetName().Version)
-                .FirstOrDefault(a => GetServices(a) != null);
-
-            if(asm == null)
+                .OrderByDescending(a => a.GetName().Version))
             {
-                Reset(() => I18n.T("brio.bridge.not_found"));
+                var services = GetLiveServices(asm);
+                if(services == null) continue;
+                if(!ReferenceEquals(asm, _asm) || !ReferenceEquals(services, _services) || _timeline == null)
+                    Resolve(asm, services);
                 return;
             }
-
-            // Re-resolve if Brio was reloaded (new assembly) or services went away
-            if(!ReferenceEquals(asm, _asm) || _timeline == null || !ReferenceEquals(GetService(asm, _tTimelineSvc), _timeline))
-                Resolve(asm);
+            Reset(() => I18n.T("brio.bridge.not_found"));
         }
         catch(Exception ex)
         {
@@ -78,7 +84,10 @@ public sealed class BrioBridge
 
     private void Reset(Func<string> status)
     {
-        _asm = null; _timeline = _cutscene = _config = _vcm = null;
+        _asm = null;
+        _services = null;
+        _timeline = _config = _vcm = null;
+        _cutscenePlayer = null;
         _status = status; Version = null;
     }
 
@@ -90,9 +99,23 @@ public sealed class BrioBridge
 
     private static object? GetService(Assembly a, Type? t) => t == null ? null : GetServices(a)?.GetService(t);
 
-    private void Resolve(Assembly asm)
+    private static IServiceProvider? GetLiveServices(Assembly assembly)
+    {
+        var services = GetServices(assembly);
+        try
+        {
+            // Brio disposes its provider on unload without clearing the static _services field.
+            return services?.GetService(typeof(IServiceProvider)) != null ? services : null;
+        }
+        catch(ObjectDisposedException) { return null; }
+    }
+
+    private bool IsCurrentSession => _asm != null && _services != null && ReferenceEquals(GetLiveServices(_asm), _services);
+
+    private void Resolve(Assembly asm, IServiceProvider services)
     {
         _asm = asm;
+        _services = services;
         Missing.Clear();
         _found.Clear();
         Version = asm.GetName().Version?.ToString();
@@ -116,15 +139,15 @@ public sealed class BrioBridge
         _tVirtualCamera = Need(asm.GetType("Brio.Game.Camera.VirtualCamera"), "VirtualCamera");
         var tConfigSvc = asm.GetType("Brio.Config.ConfigurationService");
         var tVcm = asm.GetType("Brio.Game.Camera.VirtualCameraManager");
+        var tFreeCamValues = asm.GetType("Brio.Game.Camera.FreeCamValues");
+        var tCutsceneSettings = asm.GetType("Brio.Game.Cutscene.CutsceneCameraSettings");
 
-        _timeline = GetService(asm, _tTimelineSvc);
-        _cutscene = GetService(asm, _tCutscene);
-        _config = tConfigSvc == null ? null : GetService(asm, tConfigSvc);
-        _vcm = tVcm == null ? null : GetService(asm, tVcm);
-        Need(_timeline, "service:TimelineService");
-        Need(_cutscene, "service:CutsceneManager");
-        Need(_config, "service:ConfigurationService");
-        Need(_vcm, "service:VirtualCameraManager");
+        object? Service(Type? type) => type == null ? null : services.GetService(type);
+        _timeline = Need(Service(_tTimelineSvc), "service:TimelineService");
+        var cutscene = Need(Service(_tCutscene), "service:CutsceneManager");
+        _cutscenePlayer = cutscene == null ? null : new CutscenePlayer(cutscene);
+        _config = Need(Service(tConfigSvc), "service:ConfigurationService");
+        _vcm = Need(Service(tVcm), "service:VirtualCameraManager");
 
         void Member(Type? t, string member, string label, BindingFlags flags = Inst)
         {
@@ -137,12 +160,15 @@ public sealed class BrioBridge
         Member(_tTimelineSvc, "FrameMax", "TimelineService.FrameMax");
         Member(_tTimelineSvc, "ActiveHosts", "TimelineService.ActiveHosts");
         Member(_tTimelineSvc, "AddToTimeline", "TimelineService.AddToTimeline");
+        Member(_tTimelineSvc, "RemoveFromTimeline", "TimelineService.RemoveFromTimeline");
         Member(_tTimelineSvc, "ApplyCurrentFrame", "TimelineService.ApplyCurrentFrame");
         Member(_tCutscene, "CameraPath", "CutsceneManager.CameraPath");
         Member(_tCutscene, "StartPlayback", "CutsceneManager.StartPlayback");
         Member(_tCutscene, "StopPlayback", "CutsceneManager.StopPlayback");
         Member(_tCutscene, "IsRunning", "CutsceneManager.IsRunning");
         Member(_tCutscene, "CameraSettings", "CutsceneManager.CameraSettings");
+        Member(tCutsceneSettings, "Loop", "CutsceneCameraSettings.Loop");
+        Member(tCutsceneSettings, "EnableFOV", "CutsceneCameraSettings.EnableFOV");
         Member(_tCamTimelineCap, "_track", "CameraTimelineCapability._track");
         Member(_tTrack, "AddCameraKeyframe", "TimelineTrack.AddCameraKeyframe");
         Member(_tTrack, "Keyframes", "TimelineTrack.Keyframes");
@@ -150,6 +176,8 @@ public sealed class BrioBridge
         Member(_tCameraEntity, "VirtualCamera", "CameraEntity.VirtualCamera");
         Member(_tCameraEntity, "CameraType", "CameraEntity.CameraType");
         Member(_tVirtualCamera, "FreeCamValues", "VirtualCamera.FreeCamValues");
+        Member(tFreeCamValues, "DelimitAngle", "FreeCamValues.DelimitAngle");
+        Member(tVcm, "GetAllCameras", "VirtualCameraManager.GetAllCameras");
 
         var ver = Version;
         bool connected = IsConnected;
@@ -168,16 +196,25 @@ public sealed class BrioBridge
         return t.GetField(name, Inst)?.GetValue(o);
     }
 
-    private static void Set(object o, string name, object? value)
+    private static void Set(object o, string name, object? value, bool required = false)
     {
         var t = o.GetType();
         var p = t.GetProperty(name, Inst);
         if(p != null && p.CanWrite) { p.SetValue(o, value); return; }
-        var f = t.GetField(name, Inst);
+        var f = t.GetField(name, Inst) ?? t.GetField($"<{name}>k__BackingField", Inst);
         if(f != null) { f.SetValue(o, value); return; }
-        // auto-property with private setter
-        t.GetField($"<{name}>k__BackingField", Inst)?.SetValue(o, value);
+        if(required) throw new MissingMemberException(t.FullName, name);
     }
+
+    private static object? CallRequired(object o, string name, params object?[] args)
+    {
+        var t = o.GetType();
+        var method = t.GetMethod(name, Inst) ?? throw new MissingMethodException(t.FullName, name);
+        return method.Invoke(o, args);
+    }
+
+    private static bool ReadBool(object o, string name) => Get(o, name) is bool value
+        ? value : throw new MissingMemberException(o.GetType().FullName, name);
 
     private static object? Call(object? o, string name, params object?[] args)
     {
@@ -343,39 +380,44 @@ public sealed class BrioBridge
 
     // ---------------- XAT cutscene player ----------------
 
-    public bool CutsceneIsRunning => Get(_cutscene, "IsRunning") is true;
+    internal IBrioCutscenePlayer? LiveCutscene => IsConnected && CanSync && IsCurrentSession ? _cutscenePlayer : null;
 
-    /// <summary>Loads an .xcp into Brio's XAT player exactly like Brio's own "Browse" button does.</summary>
-    public void LoadCutsceneFile(string path)
+    /// <summary>Parses an .xcp the same way as Brio's Browse button, before modifying the live player.</summary>
+    internal object ReadCutsceneFile(string path)
     {
-        if(_cutscene == null || _tXatFile == null) throw new InvalidOperationException(I18n.T("brio.bridge.xat_unavailable"));
+        if(_tXatFile == null) throw new InvalidOperationException(I18n.T("brio.bridge.xat_unavailable"));
         using var fs = File.OpenRead(path);
         using var br = new BinaryReader(fs);
-        var file = Activator.CreateInstance(_tXatFile, br);
-        Set(_cutscene, "CameraPath", file);
+        return Activator.CreateInstance(_tXatFile, br)!;
     }
 
-    public void ClearCutsceneFile()
+    private sealed class CutscenePlayer(object manager) : IBrioCutscenePlayer
     {
-        if(_cutscene != null) Set(_cutscene, "CameraPath", null);
+        private object Settings => Get(manager, "CameraSettings")
+            ?? throw new InvalidOperationException(I18n.T("brio.bridge.xat_unavailable"));
+
+        public object? CameraPath
+        {
+            get => Get(manager, "CameraPath");
+            set => Set(manager, "CameraPath", value, required: true);
+        }
+
+        public bool Loop
+        {
+            get => ReadBool(Settings, "Loop");
+            set => Set(Settings, "Loop", value, required: true);
+        }
+
+        public bool FovEnabled
+        {
+            get => ReadBool(Settings, "EnableFOV");
+            set => Set(Settings, "EnableFOV", value, required: true);
+        }
+
+        public bool IsRunning => ReadBool(manager, "IsRunning");
+        public void Start() => CallRequired(manager, "StartPlayback");
+        public void Stop() => CallRequired(manager, "StopPlayback");
     }
-
-    public bool HasCutsceneFile => Get(_cutscene, "CameraPath") != null;
-
-    public void SetCutsceneLoop(bool loop)
-    {
-        var s = Get(_cutscene, "CameraSettings");
-        if(s != null) Set(s, "Loop", loop);
-    }
-
-    public void SetCutsceneFov(bool enable)
-    {
-        var s = Get(_cutscene, "CameraSettings");
-        if(s != null) Set(s, "EnableFOV", enable);
-    }
-
-    public void StartCutscene() => Call(_cutscene, "StartPlayback");
-    public void StopCutscene() => Call(_cutscene, "StopPlayback");
 
     /// <summary>True when Brio's current camera is a free camera (XAT playback is suppressed in that case).</summary>
     public bool CurrentCameraIsFree => Get(Get(_vcm, "CurrentCamera"), "IsFreeCamera") is true;
@@ -387,7 +429,7 @@ public sealed class BrioBridge
     public List<FreeCam> GetFreeCameras()
     {
         var list = new List<FreeCam>();
-        if(_vcm == null || _tCamTimelineCap == null) return list;
+        if(_vcm == null || _tCamTimelineCap == null || !IsCurrentSession) return list;
 
         var active = (Get(_timeline, "ActiveHosts") as IEnumerable)?.Cast<object>().ToList() ?? [];
         if(Call(_vcm, "GetAllCameras") is not IEnumerable cams) return list;
@@ -398,59 +440,106 @@ public sealed class BrioBridge
             var cap = caps.Cast<object>().FirstOrDefault(c => _tCamTimelineCap.IsInstanceOfType(c));
             if(cap == null) continue;
             var name = Get(cam, "FriendlyName") as string ?? "Camera";
-            list.Add(new FreeCam(cam, cap, name, active.Contains(cap)));
+            list.Add(new FreeCam(cam, cap, name, active.Any(host => ReferenceEquals(host, cap))));
         }
         return list;
     }
 
-    public void EnsureInTimeline(FreeCam cam)
+    internal sealed record CameraBakeTarget(object Timeline, object CameraManager, FreeCam Camera, object Track,
+        object VirtualCamera, object Settings);
+
+    internal sealed record CameraBakeSnapshot(CameraBakeTarget Target, IList Keys, int FrameMax, bool DelimitAngle, bool InTimeline);
+
+    private CameraBakeTarget? FindBakeTarget(FreeCam cam)
     {
-        if(!cam.InTimeline) Call(_timeline, "AddToTimeline", cam.Capability);
+        if(!CanBake || !IsCurrentSession || _timeline is not { } timeline || _vcm is not { } manager
+            || Call(manager, "GetAllCameras") is not IEnumerable cameras
+            || !cameras.Cast<object>().Any(entity => ReferenceEquals(entity, cam.Entity))
+            || Get(cam.Entity, "Capabilities") is not IEnumerable caps
+            || !caps.Cast<object>().Any(cap => ReferenceEquals(cap, cam.Capability))
+            || _tCamTimelineCap?.IsInstanceOfType(cam.Capability) != true
+            || Get(cam.Capability, "_track") is not { } track
+            || Get(cam.Entity, "VirtualCamera") is not { } virtualCamera
+            || Get(virtualCamera, "FreeCamValues") is not { } settings)
+            return null;
+
+        return new CameraBakeTarget(timeline, manager, cam, track, virtualCamera, settings);
     }
 
-    public bool GetDelimitAngle(FreeCam cam) => Get(Get(Get(cam.Entity, "VirtualCamera"), "FreeCamValues"), "DelimitAngle") is true;
-
-    public void SetDelimitAngle(FreeCam cam, bool value)
+    internal bool IsBakeTargetLive(CameraBakeSnapshot snapshot)
     {
-        var fcv = Get(Get(cam.Entity, "VirtualCamera"), "FreeCamValues");
-        if(fcv != null) Set(fcv, "DelimitAngle", value);
+        var target = snapshot.Target;
+        var live = FindBakeTarget(target.Camera);
+        return live != null && ReferenceEquals(live.Timeline, target.Timeline)
+            && ReferenceEquals(live.CameraManager, target.CameraManager) && ReferenceEquals(live.Track, target.Track)
+            && ReferenceEquals(live.VirtualCamera, target.VirtualCamera) && ReferenceEquals(live.Settings, target.Settings);
     }
 
-    /// <summary>Snapshot of the camera track's keyframe list (the same TrackKeyframe objects) for undo.</summary>
-    public IList? GetTrackKeyframes(FreeCam cam) => Get(Get(cam.Capability, "_track"), "Keyframes") as IList;
+    internal CameraBakeSnapshot CaptureBake(FreeCam cam) => CaptureBake(FindBakeTarget(cam) ?? throw MissingBakeTarget());
 
-    /// <summary>Replace the camera track's keyframes with a previously captured list.</summary>
-    public void RestoreTrackKeyframes(FreeCam cam, IList snapshot)
+    internal CameraBakeSnapshot CaptureBake(CameraBakeSnapshot snapshot) => CaptureBake(RequireLiveTarget(snapshot));
+
+    private CameraBakeTarget RequireLiveTarget(CameraBakeSnapshot snapshot) =>
+        IsBakeTargetLive(snapshot) ? snapshot.Target : throw MissingBakeTarget();
+
+    private static InvalidOperationException MissingBakeTarget() => new(I18n.T("brio.bridge.no_cam_track"));
+
+    private static CameraBakeSnapshot CaptureBake(CameraBakeTarget target)
     {
-        var track = Get(cam.Capability, "_track");
-        if(track == null) return;
-        var listType = typeof(List<>).MakeGenericType(snapshot.GetType().GetGenericArguments()[0]);
-        var copy = (IList)Activator.CreateInstance(listType)!;
-        foreach(var k in snapshot) copy.Add(k);
-        Set(track, "Keyframes", copy);
+        if(Get(target.Timeline, "FrameMax") is not int frameMax)
+            throw new MissingMemberException(target.Timeline.GetType().FullName, "FrameMax");
+        return new CameraBakeSnapshot(target, BrioTrackKeys.Copy(TrackKeys(target)), frameMax,
+            ReadBool(target.Settings, "DelimitAngle"), InTimeline(target));
     }
 
-    public IList CopyList(IList src)
+    internal void ApplyBake(CameraBakeSnapshot before, IReadOnlyList<FreeCamKey> keys, bool clearExisting, bool enableDelimitAngle)
     {
-        var copy = (IList)Activator.CreateInstance(src.GetType())!;
-        foreach(var k in src) copy.Add(k);
-        return copy;
+        var target = RequireLiveTarget(before);
+        if(clearExisting) TrackKeys(target).Clear();
+        AddCameraKeys(target, keys);
+        int lastFrame = keys.Count > 0 ? keys[^1].Frame : 0;
+        if(before.FrameMax < lastFrame) Set(target.Timeline, "FrameMax", lastFrame, required: true);
+        if(enableDelimitAngle) Set(target.Settings, "DelimitAngle", true, required: true);
+        SetTimelineMembership(target, true);
+        CallRequired(target.Timeline, "ApplyCurrentFrame", true);
     }
 
-    public void ClearTrack(FreeCam cam) => GetTrackKeyframes(cam)?.Clear();
+    internal void RestoreBake(CameraBakeSnapshot snapshot)
+    {
+        var target = RequireLiveTarget(snapshot);
+        Set(target.Track, "Keyframes", BrioTrackKeys.Copy(snapshot.Keys), required: true);
+        Set(target.Timeline, "FrameMax", snapshot.FrameMax, required: true);
+        Set(target.Settings, "DelimitAngle", snapshot.DelimitAngle, required: true);
+        SetTimelineMembership(target, snapshot.InTimeline);
+        CallRequired(target.Timeline, "ApplyCurrentFrame", true);
+    }
+
+    private static IList TrackKeys(CameraBakeTarget target) => Get(target.Track, "Keyframes") as IList ?? throw MissingBakeTarget();
+
+    private static bool InTimeline(CameraBakeTarget target)
+    {
+        if(Get(target.Timeline, "ActiveHosts") is not IEnumerable hosts)
+            throw new MissingMemberException(target.Timeline.GetType().FullName, "ActiveHosts");
+        return hosts.Cast<object>().Any(host => ReferenceEquals(host, target.Camera.Capability));
+    }
+
+    private static void SetTimelineMembership(CameraBakeTarget target, bool active)
+    {
+        if(InTimeline(target) == active) return;
+        CallRequired(target.Timeline, active ? "AddToTimeline" : "RemoveFromTimeline", target.Camera.Capability);
+    }
 
     /// <param name="Step">Hard cut: Brio holds the previous key's value until this frame, then jumps (InterpolationMode.Step).</param>
     public readonly record struct FreeCamKey(int Frame, Vector3 Position, float Yaw, float Pitch, float Roll, float FovOffset, bool Step = false);
 
     /// <summary>Writes free-cam keyframes into the camera's timeline track (linear: Bezier with straight handles; Step for cuts).</summary>
-    public void AddCameraKeys(FreeCam cam, IEnumerable<FreeCamKey> keys)
+    private void AddCameraKeys(CameraBakeTarget target, IReadOnlyList<FreeCamKey> keys)
     {
-        var track = Get(cam.Capability, "_track") ?? throw new InvalidOperationException(I18n.T("brio.bridge.no_cam_track"));
         var add = _tTrack!.GetMethod("AddCameraKeyframe", Inst) ?? throw new InvalidOperationException(I18n.T("brio.bridge.no_add_keyframe"));
         var all = Enum.Parse(_tCamComponents!, "All");
         var bezier = Enum.Parse(_tInterp!, "Bezier");
         var step = Enum.Parse(_tInterp!, "Step");
-        var vc = Get(cam.Entity, "VirtualCamera");
+        var vc = target.VirtualCamera;
 
         // keep lens fields Brio does not use for free cams as they currently are
         var angle = Get(vc, "Angle") is Vector2 a ? a : Vector2.Zero;
@@ -460,28 +549,22 @@ public sealed class BrioBridge
         foreach(var k in keys)
         {
             var kf = Activator.CreateInstance(_tCamKeyframe!)!;
-            SetStructField(ref kf, "Position", k.Position);
-            SetStructField(ref kf, "Rotation", new Vector3(k.Yaw, k.Pitch, 0));
-            SetStructField(ref kf, "Angle", angle);
-            SetStructField(ref kf, "Pan", pan);
-            SetStructField(ref kf, "Zoom", zoom);
-            SetStructField(ref kf, "FoV", k.FovOffset);
-            SetStructField(ref kf, "PivotRotation", k.Roll);
+            Set(kf, "Position", k.Position, required: true);
+            Set(kf, "Rotation", new Vector3(k.Yaw, k.Pitch, 0), required: true);
+            Set(kf, "Angle", angle, required: true);
+            Set(kf, "Pan", pan, required: true);
+            Set(kf, "Zoom", zoom, required: true);
+            Set(kf, "FoV", k.FovOffset, required: true);
+            Set(kf, "PivotRotation", k.Roll, required: true);
 
-            var tk = add.Invoke(track, [k.Frame, kf, all, k.Step ? step : bezier]);
-            if(tk != null)
-            {
-                // AddCameraKeyframe merges into an existing key without changing its mode, so set it explicitly
-                Set(tk, "InterpolationMode", k.Step ? step : bezier);
-                // straight easing handles = linear interpolation between dense samples
-                Set(tk, "P1", new Vector2(1f / 3f, 1f / 3f));
-                Set(tk, "P2", new Vector2(2f / 3f, 2f / 3f));
-            }
+            var mode = k.Step ? step : bezier;
+            var tk = add.Invoke(target.Track, [k.Frame, kf, all, mode])
+                ?? throw new InvalidOperationException(I18n.T("brio.bridge.no_add_keyframe"));
+            // AddCameraKeyframe merges into an existing key without changing its mode.
+            Set(tk, "InterpolationMode", mode, required: true);
+            // Straight easing handles give linear interpolation between dense samples.
+            Set(tk, "P1", new Vector2(1f / 3f, 1f / 3f), required: true);
+            Set(tk, "P2", new Vector2(2f / 3f, 2f / 3f), required: true);
         }
     }
-
-    private static void SetStructField(ref object boxed, string name, object value)
-        => boxed.GetType().GetField(name, Inst)?.SetValue(boxed, value);
-
-    public void ApplyTimelineFrame() => Call(_timeline, "ApplyCurrentFrame", true);
 }

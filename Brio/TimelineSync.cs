@@ -17,8 +17,9 @@ public sealed class TimelineSync
 {
     private readonly BrioBridge _brio;
     private readonly IPluginLog _log;
+    private readonly BrioCutsceneBinding _binding;
 
-    public bool Bound { get; private set; }
+    public bool Bound => _binding.Bound;
     /// <summary>Start position on the bound clock, in that clock's frames (timeline frames at the clock's fps).</summary>
     public int StartFrame;
     public string Status { get; private set; } = "";
@@ -40,7 +41,12 @@ public sealed class TimelineSync
     public float? PlayheadSec { get; private set; }
     private DateTime _cutsceneStartUtc;
 
-    public TimelineSync(BrioBridge brio, IPluginLog log) { _brio = brio; _log = log; }
+    public TimelineSync(BrioBridge brio, IPluginLog log)
+    {
+        _brio = brio;
+        _log = log;
+        _binding = new(() => brio.LiveCutscene);
+    }
 
     private (bool playing, double frame, int fps) Read() =>
         Clock?.Invoke() ?? (_brio.TimelineIsPlaying, _brio.TimelineTime, _brio.TimelineFps);
@@ -50,61 +56,95 @@ public sealed class TimelineSync
 
     public void Bind(ShotComposer comp)
     {
+        if(Bound && !CheckBinding()) throw new InvalidOperationException(Status);
+        if(TryBind(comp)) return;
+
+        CheckBinding();
+        throw new InvalidOperationException(I18n.T(_brio.LiveCutscene == null ? "brio.bridge.xat_unavailable" : "brio.sync.replaced"));
+    }
+
+    private bool TryBind(ShotComposer comp)
+    {
+        var player = _brio.LiveCutscene;
+        if(player == null) return false;
+        var previous = player.CameraPath;
+        bool rebind = Bound;
+
         var target = Base?.Invoke() ?? throw new InvalidOperationException(I18n.T("brio.sync.need_gpose_target"));
         var frames = XcpMath.ToRelative(comp.BakeXcp(PathBuilder.Fps), target.pos, target.rot);
         XcpWriter.Write(TempFile, frames);
-        _brio.LoadCutsceneFile(TempFile);
-        _brio.SetCutsceneLoop(false);
-        _brio.SetCutsceneFov(true);
-        Bound = true;
-        var c = Read();
-        _wasPlaying = c.playing;
-        _lastTime = c.frame;
-        _lastGeneration = ClockGeneration?.Invoke() ?? 0;
-        _startedThisRun = false;
-        Status = I18n.T("brio.sync.bound", frames.Count, $"{comp.DurationSec:0.00}", comp.CutFrames.Count, ClockName, StartFrame);
-        _log.Info($"TimelineSync bound to {ClockName}, {frames.Count} frames, start frame {StartFrame}");
+        var file = _brio.ReadCutsceneFile(TempFile);
+        var clock = Read();
+        long generation = ClockGeneration?.Invoke() ?? 0;
+        string clockName = ClockName;
+        string status = I18n.T("brio.sync.bound", frames.Count, $"{comp.DurationSec:0.00}", comp.CutFrames.Count, clockName, StartFrame);
+
+        if(!_binding.TryInstall(player, previous, file, rebind)) return false;
+
+        _wasPlaying = clock.playing;
+        _lastTime = clock.frame;
+        _lastGeneration = generation;
+        ResetPlayback();
+        Status = status;
+        _log.Info($"TimelineSync bound to {clockName}, {frames.Count} frames, start frame {StartFrame}");
+        return true;
     }
 
     /// <summary>Re-bake after the keys changed while bound.</summary>
     public void Refresh(ShotComposer comp)
     {
-        if(!Bound) return;
-        bool wasRunning = _brio.CutsceneIsRunning;
-        if(wasRunning) _brio.StopCutscene();
-        Bind(comp);
+        if(CheckBinding() && !TryBind(comp)) CheckBinding();
     }
 
     public void Unbind()
     {
-        if(Bound && _brio.CutsceneIsRunning) _brio.StopCutscene();
-        Bound = false;
+        try { _binding.Unbind(); }
+        finally
+        {
+            ResetPlayback();
+            Status = I18n.T("brio.sync.unbound");
+        }
+    }
+
+    private bool CheckBinding()
+    {
+        switch(_binding.Ownership)
+        {
+            case CutsceneOwnership.Owned:
+                return true;
+            case CutsceneOwnership.Disconnected:
+                PlayheadSec = null;
+                Status = I18n.T("brio.sync.paused_disconnected");
+                break;
+            case CutsceneOwnership.Replaced:
+                _binding.Forget();
+                ResetPlayback();
+                Status = I18n.T("brio.sync.replaced");
+                break;
+        }
+        return false;
+    }
+
+    private void ResetPlayback()
+    {
         PlayheadSec = null;
-        Status = I18n.T("brio.sync.unbound");
+        _startedThisRun = false;
     }
 
     /// <summary>Call every framework tick.</summary>
     public void Tick(float pathDuration)
     {
-        if(!Bound) return;
-        if(!_brio.IsConnected || !_brio.CanSync)
-        {
-            Status = I18n.T("brio.sync.paused_disconnected");
-            return;
-        }
-        if(!_brio.HasCutsceneFile)
-        {
-            Status = I18n.T("brio.sync.replaced");
-            Bound = false;
-            return;
-        }
+        if(!CheckBinding()) return;
 
         var (playing, time, fps) = Read();
         long generation = ClockGeneration?.Invoke() ?? 0;
         bool seeked = generation != _lastGeneration;
+        bool wrapped = playing && !seeked && ((ClockCycle?.Invoke() ?? false) || (_wasPlaying && time + 0.5 < _lastTime));
+        if(!CheckBinding()) return;
+
         if(seeked)
         {
-            if(_brio.CutsceneIsRunning) _brio.StopCutscene();
+            _binding.Stop();
             _startedThisRun = false;
             _lastTime = time;
         }
@@ -112,26 +152,24 @@ public sealed class TimelineSync
 
         if(playing)
         {
-            bool wrapped = !seeked && ((ClockCycle?.Invoke() ?? false) || (_wasPlaying && time + 0.5 < _lastTime));
-            if(wrapped) _startedThisRun = false;
+            if(wrapped)
+            {
+                _startedThisRun = false;
+                _binding.Stop();
+            }
 
             bool crossed = TransportMath.CrossedXatStart(wrapped, _wasPlaying, _startedThisRun,
                 _lastTime, time, StartFrame, fps);
 
-            if(wrapped && _brio.CutsceneIsRunning)
-                _brio.StopCutscene();
-
-            if(crossed && !_startedThisRun)
+            if(crossed && !_startedThisRun && _binding.Restart())
             {
-                if(_brio.CutsceneIsRunning) _brio.StopCutscene();
-                _brio.StartCutscene();
                 _startedThisRun = true;
                 _cutsceneStartUtc = DateTime.UtcNow;
             }
         }
         else if(_wasPlaying)
         {
-            if(_brio.CutsceneIsRunning) _brio.StopCutscene();
+            _binding.Stop();
             _startedThisRun = false;
         }
 

@@ -15,6 +15,7 @@
   "common.move": "이동",
   "common.rotate": "회전",
   "common.scale": "크기",
+  "gizmo.screen": "뷰 평면",
   "common.local": "로컬",
   "common.world": "월드",
   "common.local_space": "로컬 좌표",

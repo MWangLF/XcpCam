@@ -111,7 +111,8 @@ public class FCurve
         return EvaluateOrdered(frame);
     }
 
-    internal double EvaluateOrdered(double frame)
+    /// <summary>Evaluates an already sorted curve without reordering its keys.</summary>
+    public double EvaluateOrdered(double frame)
     {
         if (Keys.Count == 0) return 0;
         if (frame <= Keys[0].Time) return Keys[0].Value;

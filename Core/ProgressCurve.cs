@@ -23,7 +23,7 @@ public static class ProgressCurve
         if(end <= start) throw new ArgumentOutOfRangeException(nameof(end));
         curve.Keys.RemoveAll(k => k.Frame < start || k.Frame > end);
         curve.Sort();
-        if(curve.Keys.GroupBy(k => k.Frame).Any(g => g.Count() > 1))
+        if(!HasUniqueFrames(curve))
             throw new InvalidOperationException("Progress key frames must be unique.");
         if(!curve.Keys.Any(k => k.Frame == start)) curve.Keys.Insert(0, new CurveKey { Frame = start, Value = 0, Interpolation = CurveInterpolation.Linear });
         if(!curve.Keys.Any(k => k.Frame == end)) curve.Keys.Add(new CurveKey { Frame = end, Value = 1, Interpolation = CurveInterpolation.Linear });
@@ -72,6 +72,9 @@ public static class ProgressCurve
             a.Right = new Vector2(rx, ry); b.Left = new Vector2(lx, ly);
         }
     }
+
+    internal static bool HasUniqueFrames(FCurve curve)
+        => curve.Keys.Select(k => k.Frame).Distinct().Count() == curve.Keys.Count;
 
     internal static bool Same(FCurve a, FCurve b)
     {

@@ -269,6 +269,26 @@ public sealed class CurveTool
 
     public bool OwnsGizmo => Selection.Count > 0 || Active && !EditMode && Curve != null;
 
+    public bool ScaleWantsInput()
+    {
+        if(_gizmo.Operation != GizmoEditor.Op.Scale || !_gizmo.Enabled || !OwnsGizmo || Curve is not { } curve) return false;
+        if(!EditMode) return _gizmo.ScaleWantsInput(Pivot(curve), curve.Rotation);
+        return SelectedCenter(curve) is { } center && _gizmo.ScaleWantsInput(center, Quaternion.Identity);
+    }
+
+    private Vector3? SelectedCenter(CurveObject curve)
+    {
+        var center = Vector3.Zero;
+        int count = 0;
+        foreach(var part in Selection)
+        {
+            if(!ValidPart(curve, part)) continue;
+            center += PartWorld(curve, part);
+            count++;
+        }
+        return count == 0 ? null : center / count;
+    }
+
     public void DrawGizmo()
     {
         if(!OwnsGizmo) return;
@@ -315,8 +335,7 @@ public sealed class CurveTool
     private void PointGizmo(CurveObject curve)
     {
         Selection.RemoveWhere(s => !ValidPart(curve, s));
-        if(Selection.Count == 0) return;
-        var center = Selection.Aggregate(Vector3.Zero, (sum, s) => sum + PartWorld(curve, s)) / Selection.Count;
+        if(SelectedCenter(curve) is not { } center) return;
         var p = center; var r = Quaternion.Identity; var scale = Vector3.One;
         var op = _gizmo.Operation;
         bool changed = _gizmo.DrawTransform(ref p, ref r, ref scale, op);

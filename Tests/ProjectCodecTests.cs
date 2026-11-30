@@ -61,7 +61,7 @@ public static class ProjectCodecTests
         Check(ReferenceEquals(restored.ActiveTrack.FollowCurve, restored.Curves[0]) && copy.IsFollowing, "跟随目标绑定错误。");
         Check(ReferenceEquals(copy.Intervals[0].Channels[CameraChannel.Position], copy.Intervals[0].Channels[CameraChannel.Rotation]) &&
             copy.Intervals[^1].Channels.Values.Distinct().Count() == 3, "联动或独立通道丢失。");
-        Check(copy.Intervals[0].splitTiming != null && copy.Space.DirtyTangents.SetEquals(shot.Space.DirtyTangents) && copy.ManualFactors.Contains(split.Id), "内部编辑状态丢失。");
+        Check(copy.Intervals[0].SplitTiming != null && copy.Space.DirtyTangents.SetEquals(shot.Space.DirtyTangents) && copy.ManualFactors.Contains(split.Id), "内部编辑状态丢失。");
         Check(Enumerable.Range(0, 100).All(i => samples[i] == copy.Sample(i + .375f)), "恢复后首次采样发生变化。");
         CurveModel.Ensure(restored.ActiveTrack, restored.Fps); CurveModel.Ensure(track, source.Fps);
         Check(ProjectCodec.Encode(restored).SequenceEqual(ProjectCodec.Encode(source)), "恢复后的编辑同步行为不同。");
@@ -84,7 +84,8 @@ public static class ProjectCodecTests
             Reject(() => ProjectCodec.Decode(Encoding.UTF8.GetBytes(json.ToJsonString())));
         }
         Reject(() => ProjectCodec.Decode(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes).Replace("\"Playhead\":19.25", "\"Playhead\":1e99"))));
-        Reject(() => ProjectCodec.Decode(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes).Replace("\"Version\":1", "\"Version\":1,\"Version\":1"))));
+        string version = $"\"Version\":{old["Version"]!.GetValue<int>()}";
+        Reject(() => ProjectCodec.Decode(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes).Replace(version, $"{version},{version}"))));
         Damage(j => j["Tracks"]![1]!["Shots"]![0]!["CutRestore"] = null);
         Damage(j => j["Version"] = 99);
         Damage(j => j["Fps"] = 0);

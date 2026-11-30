@@ -45,11 +45,9 @@ public sealed class MotionInterval
     private readonly Dictionary<FCurve, (FCurve original, FCurve effective, int start, int end)> evaluationCache = new();
     // Holds can place a subdivision at fractional authored time. Keep the immutable timing
     // mapping until an actual curve/hold edit, rather than rounding that mapping to integer keys.
-    internal MotionInterval? splitTiming;
-    internal Dictionary<CameraChannel, FCurve>? splitCurves;
-    internal Dictionary<CameraChannel, (double start, double end)>? splitValues;
-    internal int splitHoldFrames;
-    internal double splitTimeStart, splitTimeEnd;
+    internal Dictionary<CameraChannel, TimingSlice>? SplitTiming;
+    internal Dictionary<CameraChannel, FCurve>? SplitCurves;
+    internal int SplitHoldFrames;
 
     public MotionInterval() { }
     public MotionInterval(Guid startNodeId, Guid endNodeId, int start, int end)
@@ -89,10 +87,8 @@ public sealed class MotionInterval
         var copy = new MotionInterval { Id = Id, StartNodeId = StartNodeId, EndNodeId = EndNodeId,
             Start = Start, End = End, HoldFrames = HoldFrames, Linked = Linked, Path = Path, FollowDistance = FollowDistance,
             AutoTiming = AutoTiming, AutoSnapshot = AutoSnapshot?.ToDictionary(p => p.Key, p => p.Value.Clone()),
-            Ranges = new(Ranges), splitTiming = splitTiming?.Clone(),
-            splitCurves = splitCurves?.ToDictionary(p => p.Key, p => p.Value.Clone()),
-            splitValues = splitValues == null ? null : new(splitValues), splitHoldFrames = splitHoldFrames,
-            splitTimeStart = splitTimeStart, splitTimeEnd = splitTimeEnd };
+            Ranges = new(Ranges), SplitTiming = SplitTiming == null ? null : new(SplitTiming),
+            SplitCurves = SplitCurves?.ToDictionary(p => p.Key, p => p.Value.Clone()), SplitHoldFrames = SplitHoldFrames };
         var clones = new Dictionary<FCurve, FCurve>();
         foreach(var pair in Channels)
         {
@@ -109,7 +105,7 @@ public sealed class MotionInterval
         {
             var curve = Curve(c);
             if(curve.Keys.Any(k => k.Frame < Start || k.Frame > End || !double.IsFinite(k.Value)) ||
-                curve.Keys.GroupBy(k => k.Frame).Any(g => g.Count() > 1))
+                !ProgressCurve.HasUniqueFrames(curve))
                 throw new InvalidOperationException("Invalid progress curve keys.");
         }
         Constrain();
@@ -127,18 +123,9 @@ public sealed class MotionInterval
         if(double.IsNaN(frame)) throw new ArgumentOutOfRangeException(nameof(frame));
         if(frame >= End) return 1;
         if(frame <= Start) return 0;
-        if(splitTiming != null && splitCurves != null && splitValues != null)
-        {
-            bool unchanged = HoldFrames == splitHoldFrames && Enum.GetValues<CameraChannel>().All(c => ProgressCurve.Same(Curve(c), splitCurves[c]));
-            if(unchanged)
-            {
-                var range = splitValues[channel];
-                if(range.end - range.start <= 1e-14) return Math.Clamp((frame - Start) / ((double)End - Start), 0, 1);
-                double sourceTime = splitTimeStart + (splitTimeEnd - splitTimeStart) * ((frame - Start) / ((double)End - Start));
-                return Math.Clamp((splitTiming.Evaluate(channel, sourceTime) - range.start) / (range.end - range.start), 0, 1);
-            }
-            splitTiming = null; splitCurves = null; splitValues = null;
-        }
+        if(HasValidSplitTiming())
+            return SplitTiming![channel].Evaluate(FractionAt(frame));
+        if(SplitTiming != null) ClearSplitTiming();
         double release = Math.Min((double)End, (double)Start + Math.Max(0, HoldFrames));
         if(frame <= release) return 0;
         double time = Start + (frame - release) * ((double)End - Start) / (End - release);
@@ -152,13 +139,52 @@ public sealed class MotionInterval
         return Math.Clamp(cached.effective.Evaluate(time), 0, 1);
     }
 
+    private bool MatchesSplitCurves() => SplitCurves is { } curves && Enum.GetValues<CameraChannel>()
+        .All(c => ProgressCurve.Same(Curve(c), curves[c]));
+
+    internal bool HasValidSplitTiming() => SplitTiming != null && HoldFrames == SplitHoldFrames && MatchesSplitCurves();
+
+    internal double FractionAt(double frame) => (frame - Start) / ((double)End - Start);
+
+    internal Dictionary<CameraChannel, TimingSlice> FreezeTiming()
+    {
+        if(HasValidSplitTiming()) return SplitTiming!;
+        var sources = new Dictionary<FCurve, TimingSlice>();
+        var result = new Dictionary<CameraChannel, TimingSlice>();
+        foreach(var channel in Enum.GetValues<CameraChannel>())
+        {
+            var curve = Curve(channel);
+            if(!sources.TryGetValue(curve, out var slice))
+            {
+                var effective = curve.Clone();
+                ProgressCurve.Constrain(effective, Start, End);
+                slice = sources[curve] = TimingSlice.Whole(new TimingSource(Start, End, Math.Max(0, HoldFrames), effective));
+            }
+            result.Add(channel, slice);
+        }
+        return result;
+    }
+
+    internal void CaptureSplitTiming(Dictionary<CameraChannel, TimingSlice> timing)
+    {
+        SplitTiming = timing;
+        SplitHoldFrames = HoldFrames;
+        SplitCurves = Channels.ToDictionary(p => p.Key, p => p.Value.Clone());
+    }
+
+    internal void ClearSplitTiming()
+    {
+        SplitTiming = null;
+        SplitCurves = null;
+        SplitHoldFrames = 0;
+    }
+
     /// <summary>Affine retiming with atomic collision/overflow validation. Curve identities are retained.</summary>
     public void Retime(int start, int end)
     {
         if(end <= start || End <= Start) throw new ArgumentOutOfRangeException(nameof(end));
         if(start == Start && end == End) return;
-        bool keepSplit = splitTiming != null && splitCurves != null && HoldFrames == splitHoldFrames &&
-            Enum.GetValues<CameraChannel>().All(c => ProgressCurve.Same(Curve(c), splitCurves[c]));
+        bool keepSplit = HasValidSplitTiming();
         double scale = ((double)end - start) / ((double)End - Start);
         var updates = new List<(FCurve curve, FCurve replacement)>();
         foreach(var curve in Channels.Values.Distinct())
@@ -183,23 +209,28 @@ public sealed class MotionInterval
             }
         Start = start; End = end;
         if(AutoTiming && AutoSnapshot != null) AutoSnapshot = Channels.ToDictionary(p => p.Key, p => p.Value.Clone());
-        if(keepSplit) splitCurves = Channels.ToDictionary(p => p.Key, p => p.Value.Clone());
-        else { splitTiming = null; splitCurves = null; splitValues = null; }
+        if(keepSplit) SplitCurves = Channels.ToDictionary(p => p.Key, p => p.Value.Clone());
+        else ClearSplitTiming();
     }
 
     internal void RefreshSplitAfterRescale(double factor)
     {
-        if(splitTiming == null || splitCurves == null) return;
-        foreach(var curve in splitCurves.Values) curve.Rescale(factor);
-        if(!Enum.GetValues<CameraChannel>().All(c => ProgressCurve.Same(Curve(c), splitCurves[c])))
-        { splitTiming = null; splitCurves = null; splitValues = null; return; }
-        splitHoldFrames = HoldFrames;
+        if(SplitTiming == null || SplitCurves == null) return;
+        foreach(var curve in SplitCurves.Values) curve.Rescale(factor);
+        if(MatchesSplitCurves()) SplitHoldFrames = HoldFrames;
+        else ClearSplitTiming();
     }
 
     internal XcpFrame Geometry(double position, double rotation, double fov)
     {
         if(Path == null) throw new InvalidOperationException("Geometry has not been synchronized.");
         return Path.Sample(Parameter(CameraChannel.Position, position), Parameter(CameraChannel.Rotation, rotation), Parameter(CameraChannel.Fov, fov));
+    }
+
+    public double ParameterSpan(CameraChannel channel)
+    {
+        var range = Ranges[channel];
+        return Math.Abs(range.end - range.start);
     }
 
     internal double Parameter(CameraChannel channel, double progress)
@@ -757,7 +788,8 @@ public sealed class ShotCurves
 
     /// <summary>Only active path timing participates: selection, view changes, rotation and offsets do not
     /// switch an anchored path to editor timing. Linked channels naturally share the position curve.</summary>
-    internal int FollowTimingSignature()
+    /// <summary>Identifies timing changes that can move Follow Path anchors.</summary>
+    public int FollowTimingSignature()
     {
         var hash = new HashCode();
         hash.Add(EditorMode); hash.Add(neutralSimple);
@@ -1230,11 +1262,10 @@ public sealed class ShotCurves
         left.MarkManual(); right.MarkManual();
         right.Id = Guid.NewGuid(); left.EndNodeId = node.Id; right.StartNodeId = node.Id;
         left.End = node.Frame; right.Start = node.Frame;
-        var timingSnapshot = source.Clone();
-        left.splitTiming = timingSnapshot; right.splitTiming = timingSnapshot;
-        left.splitValues = new(); right.splitValues = new();
-        left.splitTimeStart = source.Start; left.splitTimeEnd = node.Frame;
-        right.splitTimeStart = node.Frame; right.splitTimeEnd = source.End;
+        var timingSnapshot = source.HoldFrames > 0 || source.HasValidSplitTiming() ? source.FreezeTiming() : null;
+        var leftTiming = new Dictionary<CameraChannel, TimingSlice>();
+        var rightTiming = new Dictionary<CameraChannel, TimingSlice>();
+        double splitFraction = source.FractionAt(node.Frame);
         var baked = new Dictionary<FCurve, FCurve>();
         foreach(var channel in Enum.GetValues<CameraChannel>())
         {
@@ -1245,7 +1276,11 @@ public sealed class ShotCurves
                 baked[original] = timing;
             }
             double progress = source.Evaluate(channel, node.Frame);
-            left.splitValues[channel] = (0, progress); right.splitValues[channel] = (progress, 1);
+            if(timingSnapshot != null)
+            {
+                leftTiming[channel] = timingSnapshot[channel].Slice(0, splitFraction, 0, progress);
+                rightTiming[channel] = timingSnapshot[channel].Slice(splitFraction, 1, progress, 1);
+            }
             var range = source.Ranges[channel];
             double middle = importedAdvanced ? ParameterAt(channel, node.Frame) : source.Parameter(channel, progress);
             left.Ranges[channel] = (range.start, middle); right.Ranges[channel] = (middle, range.end);
@@ -1255,11 +1290,18 @@ public sealed class ShotCurves
         foreach(var curve in left.Channels.Values) { curve.Keys[0].NodeId = left.StartNodeId; curve.Keys[^1].NodeId = node.Id; }
         foreach(var curve in right.Channels.Values) { curve.Keys[0].NodeId = node.Id; curve.Keys[^1].NodeId = right.EndNodeId; }
         if(source.Linked) { left.Link(CameraChannel.Position); right.Link(CameraChannel.Position); }
-        left.HoldFrames = left.splitHoldFrames = Math.Min(Math.Max(0, source.HoldFrames), node.Frame - source.Start);
-        right.HoldFrames = right.splitHoldFrames = Math.Max(0, source.HoldFrames - (node.Frame - source.Start));
-        left.splitCurves = left.Channels.ToDictionary(p => p.Key, p => p.Value.Clone());
-        right.splitCurves = right.Channels.ToDictionary(p => p.Key, p => p.Value.Clone());
-        if(source.HoldFrames == 0 && source.splitTiming == null) { left.splitTiming = null; right.splitTiming = null; }
+        left.HoldFrames = Math.Min(Math.Max(0, source.HoldFrames), node.Frame - source.Start);
+        right.HoldFrames = Math.Max(0, source.HoldFrames - (node.Frame - source.Start));
+        if(timingSnapshot != null)
+        {
+            left.CaptureSplitTiming(leftTiming);
+            right.CaptureSplitTiming(rightTiming);
+        }
+        else
+        {
+            left.ClearSplitTiming();
+            right.ClearSplitTiming();
+        }
         Space.AddAnchor(node.Id, left.Ranges[CameraChannel.Position].end, left.Ranges[CameraChannel.Rotation].end, left.Ranges[CameraChannel.Fov].end);
         node.Pos = sampled.Pos + OffsetAt(node.Frame); node.Rot = sampled.Rot; node.Fov = sampled.Fov;
         if(followFactor is double factor && followed is XcpFrame f)

@@ -6,6 +6,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using XcpCam.Core;
+using XcpCam.Application;
 
 namespace XcpCam;
 
@@ -17,20 +18,22 @@ namespace XcpCam;
 public sealed class MiniTimelineWindow : Window
 {
     private readonly MainWindow _main;
+    private readonly EditorSession _session;
     private readonly IClientState _clientState;
     private readonly TimelineWidget _tlw = new();
     private IDisposable? _styleScope;
     private bool _needsInitialFit = true;
 
-    public MiniTimelineWindow(MainWindow main, IClientState clientState)
+    internal MiniTimelineWindow(MainWindow main, IClientState clientState, EditorSession session)
         : base("##xcpcam_mini_timeline",
             ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse
             | ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse
             | ImGuiWindowFlags.NoSavedSettings)
     {
         _main = main;
+        _session = session;
         _clientState = clientState;
-        _tlw.BeforeTrackEdit = main.Timeline.Snapshot;
+        _tlw.BeforeTrackEdit = session.Timeline.Snapshot;
         _tlw.Curves = main.CurveTool;
         IsOpen = true;
         RespectCloseHotkey = false;
@@ -80,7 +83,7 @@ public sealed class MiniTimelineWindow : Window
         var cfg = _main.Config;
         bool brio = cfg.UseBrioTheme;
         float s = XcpStyle.Scale;
-        var tl = _main.Timeline;
+        var tl = _session.Timeline;
 
         _main.HandleExternalShortcuts(ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows));
 
@@ -117,34 +120,34 @@ public sealed class MiniTimelineWindow : Window
             ImGui.SetCursorPosX(Math.Clamp(idealCenterX, minCenterX, maxCenterX));
 
         if(UiWidgets.IconButton("mt_first", FontAwesomeIcon.FastBackward, I18n.T("transport.first_tip"), sq, subtle: true, brioTheme: brio))
-            _main.TriggerSeekPlayhead(0);
+            _session.Playback.SeekPlayhead(0);
         ImGui.SameLine(0, 2f * s);
         if(UiWidgets.IconButton("mt_prev", FontAwesomeIcon.StepBackward, I18n.T("transport.prev_tip"), sq, subtle: true, brioTheme: brio))
-            _main.TriggerStepPlayhead(-1);
+            _session.StepPlayhead(-1);
         ImGui.SameLine(0, 2f * s);
-        bool playing = _main.IsTransportPlaying;
+        bool playing = _session.Playback.SourcePlaying;
         if(UiWidgets.IconButton("mt_play", playing ? FontAwesomeIcon.Pause : FontAwesomeIcon.Play,
-            _main.TransportPlayTooltip, sq, active: playing, subtle: !playing, brioTheme: brio))
-            _main.TriggerTogglePlay();
+            _session.Playback.PlayTooltip, sq, active: playing, subtle: !playing, brioTheme: brio))
+            _session.Playback.TogglePlay();
         ImGui.SameLine(0, 2f * s);
         if(UiWidgets.IconButton("mt_stop", FontAwesomeIcon.Stop, I18n.T("transport.stop_tip"), sq, subtle: true, brioTheme: brio))
-            _main.TriggerStopTransport();
+            _session.Playback.StopTransport();
         ImGui.SameLine(0, 2f * s);
         if(UiWidgets.IconButton("mt_next", FontAwesomeIcon.StepForward, I18n.T("transport.next_tip"), sq, subtle: true, brioTheme: brio))
-            _main.TriggerStepPlayhead(1);
+            _session.StepPlayhead(1);
         ImGui.SameLine(0, 2f * s);
         if(UiWidgets.IconButton("mt_last", FontAwesomeIcon.FastForward, I18n.T("transport.last_tip", tl.Length), sq, subtle: true, brioTheme: brio))
-            _main.TriggerSeekPlayhead(tl.Length);
+            _session.Playback.SeekPlayhead(tl.Length);
         ImGui.SameLine(0, 4f * s);
-        bool loop = _main.IsCurrentLoop;
+        bool loop = _session.Playback.CurrentLoop;
         if(UiWidgets.IconButton("mt_loop", FontAwesomeIcon.Retweet, loop ? I18n.T("transport.loop_on_tip") : I18n.T("transport.loop_off_tip"),
             sq, active: loop, subtle: !loop, brioTheme: brio))
-            _main.TriggerSetLoop(!loop);
+            _session.Try(() => _session.Playback.SetLoop(!loop));
 
         ImGui.SameLine(0, 8f * s);
         ImGui.SetNextItemWidth(frameInW);
         int ph = (int)MathF.Round(tl.Playhead);
-        if(ImGui.InputInt("##mt_ph", ref ph, 0)) _main.TriggerSeekPlayhead(ph);
+        if(ImGui.InputInt("##mt_ph", ref ph, 0)) _session.Playback.SeekPlayhead(ph);
         UiWidgets.Tooltip(I18n.T("mini.frame_input_tip"));
         ImGui.SameLine(0, 5f * s);
         ImGui.AlignTextToFramePadding();
@@ -165,10 +168,10 @@ public sealed class MiniTimelineWindow : Window
         }
 
         ImGui.SameLine(0, 3f * s);
-        ImGui.BeginDisabled(!_main.CanLookThrough);
-        if(UiWidgets.IconButton("mt_prev_cam", FontAwesomeIcon.Video, _main.LookThroughTooltip,
-            sq, active: _main.LookThrough, subtle: !_main.LookThrough, activeColor: XcpStyle.PreviewAmber, brioTheme: brio))
-            _main.SetLookThrough(!_main.LookThrough);
+        ImGui.BeginDisabled(!_session.CanLookThrough);
+        if(UiWidgets.IconButton("mt_prev_cam", FontAwesomeIcon.Video, _session.LookThroughTooltip,
+            sq, active: _session.LookThrough, subtle: !_session.LookThrough, activeColor: XcpStyle.PreviewAmber, brioTheme: brio))
+            _session.SetLookThrough(!_session.LookThrough);
         ImGui.EndDisabled();
 
         ImGui.SameLine(0, 3f * s);
@@ -190,13 +193,13 @@ public sealed class MiniTimelineWindow : Window
             _needsInitialFit = false;
         }
 
-        _tlw.Selected = _main.SelectedNode;
+        _tlw.Selected = _session.Nodes.Selected;
         float canvasH = ImGui.GetContentRegionAvail().Y - 1f;
         float canvasAlpha = Math.Clamp(cfg.MiniTimelineOpacity, 0.25f, 1f);
-        _tlw.Draw(tl, _main.Composer, cfg.Shortcuts, _main.Overlay.SpeedColors, canvasH, brio, showHeaders: false, bgAlpha: canvasAlpha);
+        _tlw.Draw(tl, _session.Composition.Composer, cfg.Shortcuts, _main.Overlay.SpeedColors, canvasH, brio, showHeaders: false, bgAlpha: canvasAlpha);
 
-        if(_tlw.NodesClicked || _tlw.CurvePointsClicked || !ReferenceEquals(_tlw.Selected, _main.SelectedNode))
-            _main.SelectedNode = _tlw.Selected;
-        if(_tlw.PlayheadChanged) _main.TriggerSeekPlayhead(tl.Playhead);
+        if(_tlw.NodesClicked || _tlw.CurvePointsClicked || !ReferenceEquals(_tlw.Selected, _session.Nodes.Selected))
+            _session.Nodes.Selected = _tlw.Selected;
+        if(_tlw.PlayheadChanged) _session.Playback.SeekPlayhead(tl.Playhead);
     }
 }

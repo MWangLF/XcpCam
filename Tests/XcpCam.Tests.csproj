@@ -6,7 +6,8 @@
 		<ImplicitUsings>disable</ImplicitUsings>
 	</PropertyGroup>
 	<ItemGroup>
-		<Compile Include="..\Core\*.cs" />
-		<EmbeddedResource Include="..\Locales\*.json" LogicalName="XcpCam.Locales.%(Filename)%(Extension)" />
+		<ProjectReference Include="..\Core\XcpCam.Core.csproj" />
+		<Compile Include="..\Brio\BrioTransactions.cs" Link="Brio\BrioTransactions.cs" />
+		<None Update="Fixtures\*.xcp" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 </Project>

@@ -15,6 +15,7 @@
   "common.move": "移動",
   "common.rotate": "回転",
   "common.scale": "スケール",
+  "gizmo.screen": "ビュープレーン",
   "common.local": "ローカル",
   "common.world": "ワールド",
   "common.local_space": "ローカル座標",

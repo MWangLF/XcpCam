@@ -5,25 +5,28 @@ using Dalamud.Plugin.Services;
 using System;
 using System.Numerics;
 using XcpCam.Core;
+using XcpCam.Application;
 
 namespace XcpCam;
 
 /// <summary>
 /// Compact floating viewport toolbar modeled after Brio's PosingOverlayToolbarWindow.
-/// Synchronizes directly with MainWindow's overlay, gizmo, preview, and selection actions.
+/// Shares the editor session and viewport controls with the main window.
 /// Hidden automatically outside GPose without losing the user's open preference.
 /// </summary>
 public sealed class ViewportToolbarWindow : Window
 {
     private readonly MainWindow _main;
+    private readonly EditorSession _session;
     private readonly IClientState _clientState;
     private IDisposable? _styleScope;
 
-    public ViewportToolbarWindow(MainWindow main, IClientState clientState)
+    internal ViewportToolbarWindow(MainWindow main, IClientState clientState, EditorSession session)
         : base($"{I18n.T("window.viewport_toolbar")}###xcpcam_viewport_toolbar",
             ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse)
     {
         _main = main;
+        _session = session;
         _clientState = clientState;
         RespectCloseHotkey = false;
         IsOpen = main.Config.ShowViewportToolbar;
@@ -73,10 +76,10 @@ public sealed class ViewportToolbarWindow : Window
         }
 
         ImGui.SameLine(0, gap);
-        ImGui.BeginDisabled(!_main.CanLookThrough);
-        if(UiWidgets.IconButton("tb_prev", FontAwesomeIcon.Video, _main.LookThroughTooltip,
-            btnSize, active: _main.LookThrough, subtle: true, activeColor: XcpStyle.PreviewAmber, brioTheme: brio))
-            _main.SetLookThrough(!_main.LookThrough);
+        ImGui.BeginDisabled(!_session.CanLookThrough);
+        if(UiWidgets.IconButton("tb_prev", FontAwesomeIcon.Video, _session.LookThroughTooltip,
+            btnSize, active: _session.LookThrough, subtle: true, activeColor: XcpStyle.PreviewAmber, brioTheme: brio))
+            _session.SetLookThrough(!_session.LookThrough);
         ImGui.EndDisabled();
 
         ImGui.SameLine(0, gap);
@@ -165,18 +168,18 @@ public sealed class ViewportToolbarWindow : Window
         else
         {
             if(UiWidgets.IconButton("tb_key", FontAwesomeIcon.Plus, I18n.T("toolbar.key_capture_tip"), btnSize, subtle: true, brioTheme: brio))
-                _main.TriggerCaptureAtPlayhead();
+                _session.Nodes.CaptureAtPlayhead();
 
             ImGui.SameLine(0, gap);
             ImGui.BeginDisabled(!_main.CanCutAtPlayhead);
             if(UiWidgets.IconButton("tb_cut", FontAwesomeIcon.Cut, I18n.T("toolbar.key_cut_tip"), btnSize, subtle: true, brioTheme: brio))
-                _main.TriggerCutAtPlayhead();
+                _session.Nodes.CutAtPlayhead();
             ImGui.EndDisabled();
 
             ImGui.SameLine(0, gap);
-            ImGui.BeginDisabled(!_main.CanUndo);
+            ImGui.BeginDisabled(!_session.Timeline.CanUndo);
             if(UiWidgets.IconButton("tb_undo", FontAwesomeIcon.Reply, I18n.T("toolbar.undo_tip"), btnSize, subtle: true, brioTheme: brio))
-                _main.TriggerUndo();
+                _session.RestoreHistory(redo: false);
             ImGui.EndDisabled();
 
             ImGui.SameLine(0, gap);

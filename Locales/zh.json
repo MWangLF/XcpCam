@@ -15,6 +15,7 @@
   "common.move": "移动",
   "common.rotate": "旋转",
   "common.scale": "缩放",
+  "gizmo.screen": "视图平面",
   "common.local": "局部",
   "common.world": "全局",
   "common.local_space": "局部坐标",

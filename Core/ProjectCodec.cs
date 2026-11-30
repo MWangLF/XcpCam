@@ -16,13 +16,26 @@ public static class ProjectCodec
     private const int MaxBytes = 32 * 1024 * 1024;
     private const int MaxCollection = 200_000;
     private const int MaxDepth = 64;
+    private const int CurrentVersion = 2;
+
+    private sealed record ProjectEnvelope(int Version, int Fps, int Length, float Playhead, int ActiveTrackIndex,
+        int PathInfluence, Guid[] SelectedNodes, List<CamTrack> Tracks, List<CurveObject> Curves)
+    {
+        public static ProjectEnvelope From(CamTimeline.ProjectState state) => new(CurrentVersion, state.Fps, state.Length,
+            state.Playhead, state.ActiveTrackIndex, state.PathInfluence, state.SelectedNodes, state.Tracks, state.Curves);
+
+        public CamTimeline.ProjectState ToState() => new(Fps, Length, Playhead, ActiveTrackIndex, PathInfluence, SelectedNodes, Tracks, Curves);
+    }
+
     private static readonly Dictionary<Type, string> Members = new()
     {
-        [typeof(CamTimeline.ProjectState)] = "Version Fps Length Playhead ActiveTrackIndex PathInfluence SelectedNodes Tracks Curves",
+        [typeof(ProjectEnvelope)] = "Version Fps Length Playhead ActiveTrackIndex PathInfluence SelectedNodes Tracks Curves",
         [typeof(CamTrack)] = "Name Color Muted Solo Keys Shots FollowPath TrackConstraints",
         [typeof(Keyframe)] = "Id Frame HoldFrames CutIn CutAuto LastGap TimeSec Pos Rot Fov Tangent HoldSec SelfCheckError TargetName BasePos BaseRot",
         [typeof(ShotCurves)] = "Id AnchorNodeId Start End Name Intervals CutRestore CutObserved SeededNodes HoldRegions nodes poses Space PathProgress Offset followCurve EditorMode simpleVisited neutralSimple parameterSimple ManualFactors",
-        [typeof(MotionInterval)] = "Id StartNodeId EndNodeId Start End HoldFrames Linked AutoTiming AutoSnapshot ProjectChannels Ranges FollowDistance splitTiming splitCurves splitValues splitHoldFrames splitTimeStart splitTimeEnd",
+        [typeof(MotionInterval)] = "Id StartNodeId EndNodeId Start End HoldFrames Linked AutoTiming AutoSnapshot ProjectChannels Ranges FollowDistance SplitTiming SplitCurves SplitHoldFrames",
+        [typeof(TimingSlice)] = "Source FrameStart FrameEnd ValueStart ValueSpan",
+        [typeof(TimingSource)] = "Start End HoldFrames Curve",
         [typeof(MotionInterval.ChannelTable)] = "Curves Indices",
         [typeof(SpatialCurves)] = "Channels Start End Revision Anchors LegacyInitialized GeneratedRevision DirtyTangents PreserveIntermediateKeys",
         [typeof(FCurve)] = "Keys",
@@ -38,7 +51,7 @@ public static class ProjectCodec
     };
 
     private static readonly JsonSerializerOptions Options = CreateOptions();
-    private static JsonSerializerOptions CreateOptions()
+    private static JsonSerializerOptions CreateOptions(Dictionary<MotionInterval, LegacySplit>? legacy = null)
     {
         var resolver = new DefaultJsonTypeInfoResolver();
         resolver.Modifiers.Add(info =>
@@ -49,6 +62,7 @@ public static class ProjectCodec
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
             foreach(string name in Members[info.Type].Split(' '))
             {
+                if(legacy != null && info.Type == typeof(MotionInterval) && name.StartsWith("Split", StringComparison.Ordinal)) continue;
                 if(!existing.TryGetValue(name, out var member))
                 {
                     if(info.Type.GetField(name, flags) is { } field)
@@ -68,6 +82,7 @@ public static class ProjectCodec
                 member.IsRequired = name is not ("Subframe" or "PreserveIntermediateKeys");
                 info.Properties.Add(member);
             }
+            if(legacy != null && info.Type == typeof(MotionInterval)) AddLegacyProperties(info, legacy);
         });
         return new JsonSerializerOptions
         {
@@ -97,9 +112,9 @@ public static class ProjectCodec
         return Guard(() =>
         {
             var state = timeline.Capture(false);
-            Validate(state);
+            ProjectValidation.Validate(state);
             using var stream = new PayloadStream();
-            JsonSerializer.Serialize(stream, state, Options);
+            JsonSerializer.Serialize(stream, ProjectEnvelope.From(state), Options);
             var bytes = stream.ToArray();
             CheckSize(bytes);
             return bytes;
@@ -112,9 +127,18 @@ public static class ProjectCodec
         return Guard(() =>
         {
             CheckSize(bytes);
-            var state = JsonSerializer.Deserialize<CamTimeline.ProjectState>(bytes, Options);
-            if(state == null) throw new InvalidDataException(I18n.T("core.codec.empty"));
-            Validate(state);
+            using var document = JsonDocument.Parse(bytes);
+            var root = document.RootElement;
+            Require(root.ValueKind == JsonValueKind.Object && root.TryGetProperty("Version", out var property)
+                && property.ValueKind == JsonValueKind.Number, "core.codec.unsupported_version");
+            int version = root.GetProperty("Version").GetInt32();
+            Require(version is 1 or CurrentVersion, "core.codec.unsupported_version");
+            Dictionary<MotionInterval, LegacySplit>? legacy = version == 1 ? new() : null;
+            var envelope = JsonSerializer.Deserialize<ProjectEnvelope>(bytes, legacy == null ? Options : CreateOptions(legacy));
+            if(envelope == null) throw new InvalidDataException(I18n.T("core.codec.empty"));
+            var state = envelope.ToState();
+            if(legacy != null) MigrateLegacyTiming(state, legacy);
+            ProjectValidation.Validate(state);
             var timeline = new CamTimeline();
             timeline.Restore(state, true);
             return timeline;
@@ -164,99 +188,67 @@ public static class ProjectCodec
         }
     }
 
-    private static void Unique(Guid id, HashSet<Guid> ids) => Require(id != Guid.Empty && ids.Add(id), "core.codec.invalid_id");
-    private static void Validate(CamTimeline.ProjectState state)
+    // V1 kept whole intervals inside their descendants. Read the original shape into a local
+    // side table so runtime intervals and V2 snapshots never retain a recursive object graph.
+    private sealed class LegacySplit
     {
-        Require(state.Version == 1, "core.codec.unsupported_version");
-        Require(state.Fps is >= 1 and <= 240 && state.Length > 0 && state.Length < int.MaxValue - 1 &&
-            state.Tracks.Count > 0 && (uint)state.ActiveTrackIndex < state.Tracks.Count && state.PathInfluence >= 0, "core.codec.invalid_timeline");
-        var objects = new Dictionary<Guid, CurveObject>();
-        var ids = new HashSet<Guid>();
-        foreach(var curve in state.Curves)
-        {
-            Unique(curve.Id, ids); objects.Add(curve.Id, curve);
-            foreach(var spline in curve.Splines)
-            {
-                Require(spline.Resolution is >= 1 and <= 1024 && spline.Order is >= 2 and <= 64, "core.codec.invalid_spline");
-                foreach(var point in spline.Points) Unique(point.Id, ids);
-            }
-        }
-        var nodeIds = new HashSet<Guid>();
-        foreach(var track in state.Tracks)
-        {
-            var frames = new HashSet<int>(); var owned = new HashSet<Guid>();
-            foreach(var node in track.Keys)
-            {
-                Unique(node.Id, nodeIds); owned.Add(node.Id);
-                Require(node.Frame >= 0 && node.HoldFrames >= 0 && (long)node.Frame + node.HoldFrames < int.MaxValue && frames.Add(node.Frame), "core.codec.invalid_node_frame");
-            }
-            if(track.FollowPath is { } follow)
-            {
-                Require(objects.TryGetValue(follow.CurveId, out var target), "core.codec.missing_curve");
-                var points = target!.Splines.SelectMany(s => s.Points).Select(p => p.Id).ToHashSet();
-                Require(follow.TimeAnchors.Keys.All(points.Contains), "core.codec.missing_anchor_point");
-            }
-            foreach(var constraint in track.TrackConstraints)
-            {
-                Unique(constraint.Id, ids);
-                Require(constraint.Recorded.Keys.All(f => f >= 0), "core.codec.invalid_recorded_frame");
-            }
-            foreach(var shot in track.Shots)
-            {
-                Unique(shot.Id, ids);
-                Require(owned.Contains(shot.AnchorNodeId) && shot.SeededNodes.IsSubsetOf(owned) && shot.Start <= shot.End && shot.Offset.Length == 3, "core.codec.invalid_shot_ref");
-                Require(shot.HoldRegions.All(h => h.start <= h.end), "core.codec.invalid_hold");
-                Complete(shot.Space.Channels);
-                Require(shot.Space.Start <= shot.Space.End, "core.codec.invalid_space_range");
-                foreach(var curve in shot.Space.Channels.Values.Concat(shot.Offset).Append(shot.PathProgress)) ValidateCurve(curve, owned);
-                foreach(var anchor in shot.Space.Anchors.Values) Complete(anchor);
-                foreach(var interval in shot.Intervals)
-                {
-                    Unique(interval.Id, ids);
-                    Require(owned.Contains(interval.StartNodeId) && owned.Contains(interval.EndNodeId) &&
-                        shot.Space.Anchors.ContainsKey(interval.StartNodeId) && shot.Space.Anchors.ContainsKey(interval.EndNodeId), "core.codec.invalid_interval_ref");
-                    ValidateInterval(interval, 0);
-                }
-                shot.ValidateProjectNodes(owned);
-            }
-        }
-        Require(state.SelectedNodes.All(nodeIds.Contains) && state.SelectedNodes.Distinct().Count() == state.SelectedNodes.Length, "core.codec.invalid_selection");
+        public MotionInterval? Parent;
+        public Dictionary<CameraChannel, FCurve>? Curves;
+        public Dictionary<CameraChannel, (double start, double end)>? Values;
+        public int HoldFrames;
+        public double TimeStart, TimeEnd;
     }
 
-    private static void Complete<TEnum,TValue>(Dictionary<TEnum,TValue> map) where TEnum : struct, Enum
+    private static void AddLegacyProperties(JsonTypeInfo info, Dictionary<MotionInterval, LegacySplit> entries)
     {
-        var channels = Enum.GetValues<TEnum>();
-        Require(map.Count == channels.Length && channels.All(map.ContainsKey), "core.codec.invalid_channels");
-    }
-    private static void ValidateCurve(FCurve curve, HashSet<Guid>? owned = null)
-    {
-        var frames = new HashSet<double>(); var ids = new HashSet<Guid>();
-        foreach(var key in curve.Keys)
+        void Add<T>(string name, Action<LegacySplit, T> set)
         {
-            Unique(key.Id, ids);
-            Require(owned == null || key.NodeId == null || owned.Contains(key.NodeId.Value), "core.codec.missing_key_node");
-            Require((key.Subframe == null || key.NodeId == null && Math.Abs(key.Time - key.Frame) <= .5) && frames.Add(key.Time), "core.codec.invalid_key_frame");
+            var property = info.CreateJsonPropertyInfo(typeof(T), name);
+            property.Get = _ => default(T);
+            property.Set = (obj, value) =>
+            {
+                var interval = (MotionInterval)obj;
+                if(!entries.TryGetValue(interval, out var split)) entries.Add(interval, split = new());
+                set(split, (T)value!);
+            };
+            property.IsRequired = true;
+            info.Properties.Add(property);
         }
+        Add<MotionInterval?>("splitTiming", (s, v) => s.Parent = v);
+        Add<Dictionary<CameraChannel, FCurve>?>("splitCurves", (s, v) => s.Curves = v);
+        Add<Dictionary<CameraChannel, (double start, double end)>?>("splitValues", (s, v) => s.Values = v);
+        Add<int>("splitHoldFrames", (s, v) => s.HoldFrames = v);
+        Add<double>("splitTimeStart", (s, v) => s.TimeStart = v);
+        Add<double>("splitTimeEnd", (s, v) => s.TimeEnd = v);
     }
-    private static void ValidateInterval(MotionInterval i, int depth)
+
+    private static void MigrateLegacyTiming(CamTimeline.ProjectState state, Dictionary<MotionInterval, LegacySplit> entries)
     {
-        Require(depth < MaxDepth && i.End > i.Start && i.StartNodeId != i.EndNodeId && i.HoldFrames >= 0, "core.codec.invalid_interval");
-        Complete(i.Channels);
-        Require(!i.Linked || i.Channels.Values.Distinct().Count() == 1, "core.codec.unshared_linked");
-        foreach(var curve in i.Channels.Values.Distinct())
+        foreach(var track in state.Tracks)
+            foreach(var shot in track.Shots)
+                foreach(var interval in shot.Intervals) Migrate(interval);
+
+        void Migrate(MotionInterval interval)
         {
-            ValidateCurve(curve);
-            Require(curve.Keys.Count >= 2 && curve.Keys[0].Frame == i.Start && curve.Keys[^1].Frame == i.End &&
-                curve.Keys.All(k => k.Frame >= i.Start && k.Frame <= i.End), "core.codec.invalid_curve_endpoints");
-        }
-        foreach(var snapshot in new[] { i.AutoSnapshot, i.splitCurves })
-            if(snapshot != null) { Complete(snapshot); foreach(var curve in snapshot.Values) ValidateCurve(curve); }
-        Require(i.Ranges.Keys.All(Enum.IsDefined), "core.codec.invalid_space_channel");
-        if(i.splitValues != null) Complete(i.splitValues);
-        if(i.splitTiming != null)
-        {
-            Require(i.splitValues != null && i.splitCurves != null, "core.codec.incomplete_split");
-            ValidateInterval(i.splitTiming, depth + 1);
+            var split = entries[interval];
+            ProjectValidation.ValidateInterval(interval);
+            if(split.Parent is not { } parent) return;
+            Require(split.Curves != null && split.Values != null, "core.codec.incomplete_split");
+            ProjectValidation.ValidateProgressTable(split.Curves!);
+            ProjectValidation.Complete(split.Values!);
+            Require(split.TimeStart >= parent.Start && split.TimeEnd <= parent.End && split.TimeStart <= split.TimeEnd,
+                "core.codec.invalid_interval");
+            Migrate(parent);
+            var source = parent.FreezeTiming();
+            var timing = new Dictionary<CameraChannel, TimingSlice>();
+            foreach(var (channel, range) in split.Values!)
+            {
+                Require(range.start >= 0 && range.end <= 1 && range.start <= range.end, "core.codec.invalid_interval");
+                timing.Add(channel, source[channel].Slice(parent.FractionAt(split.TimeStart), parent.FractionAt(split.TimeEnd), range.start, range.end));
+            }
+            interval.SplitTiming = timing;
+            interval.SplitCurves = split.Curves;
+            interval.SplitHoldFrames = split.HoldFrames;
         }
     }
 }

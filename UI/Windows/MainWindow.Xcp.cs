@@ -8,17 +8,16 @@ using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using XcpCam.Core;
+using XcpCam.Application;
 
 namespace XcpCam;
 
 public sealed partial class MainWindow
 {
-    private sealed record ImportPreview(string Path, IReadOnlyList<XcpFrame> Frames, string? Warning,
-        bool HasProject, CamTimeline? Timeline, string Details, bool PaddingRemoved = false);
-
     private static string ImportModalId => $"{I18n.T("xcp.import_modal.title")}###xcpcam_import_modal";
 
-    private bool _embedProject = true, _syncLengthWithSource = true;
+    private bool _embedProject = true;
+    private string _lastDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
     private bool _brioFrameCount;
     private float _positionTolerance = 0.001f, _angleTolerance = 0.05f, _fovTolerance = 0.01f;
     private int[] _cutCandidates = [];
@@ -40,31 +39,13 @@ public sealed partial class MainWindow
             _importPreview = null;
             _openImportModal = true;
             _lastDir = Path.GetDirectoryName(path) ?? _lastDir;
-            StartImportWork(token =>
-            {
-                var file = XcpFile.Read(path);
-                token.ThrowIfCancellationRequested();
-                string? warning = file.Warning;
-                if(file.Project != null)
-                {
-                    try
-                    {
-                        var timeline = ProjectCodec.Decode(file.Project);
-                        foreach(var track in timeline.Tracks)
-                            foreach(var constraint in track.TrackConstraints) constraint.TargetIndex = -1;
-                        return new ImportPreview(path, file.Frames, warning, true, timeline,
-                            I18n.T("xcp.import.project_details", timeline.Fps, timeline.Length, timeline.Tracks.Count, timeline.AllKeys.Count()));
-                    }
-                    catch(Exception ex) when(ex is not OutOfMemoryException && ex is not OperationCanceledException)
-                    { warning = I18n.T("xcp.import.project_corrupt_warn", ex.Message); }
-                }
-                return new ImportPreview(path, file.Frames, warning, false, null, "", PaddingRemoved: file.Project != null);
-            });
+            StartImportWork(token => XcpProjectFiles.Read(path, token));
         }, 1, _lastDir, true);
     }
 
     private void StartImportWork(Func<CancellationToken, ImportPreview> build)
     {
+        _importCancel?.Cancel();
         _importCancel?.Dispose();
         _importCancel = new CancellationTokenSource();
         var token = _importCancel.Token;
@@ -108,11 +89,11 @@ public sealed partial class MainWindow
                     _importPreview = result;
                     _openImportModal = true;
                     if(!result.HasProject && result.Timeline == null && result.Frames.Count <= XcpMotionImport.MaxFrames + 1)
-                        _cutCandidates = FindCutCandidates(result.Frames);
+                        _cutCandidates = XcpProjectFiles.FindCutCandidates(result.Frames);
                 }
             }
             catch(OperationCanceledException) { }
-            catch(Exception ex) { SetStatus(I18n.T("xcp.import.failed", ex.Message), true); _openImportModal = false; }
+            catch(Exception ex) { _session.SetStatus(I18n.T("xcp.import.failed", ex.Message), true); _openImportModal = false; }
             _importWork = null;
             _importCancel?.Dispose(); _importCancel = null;
         }
@@ -198,7 +179,7 @@ public sealed partial class MainWindow
                     _importPreview = preview = preview with { Timeline = null, Details = "" };
                     var cuts = _importCuts.Where(frame => frame < count).ToHashSet();
                     var tolerance = (_positionTolerance, _angleTolerance, _fovTolerance);
-                    StartImportWork(token => FitPreview(preview, count, pos, rot, name, tolerance, cuts, token));
+                    StartImportWork(token => XcpProjectFiles.Fit(preview, count, pos, rot, name, tolerance, cuts, token));
                 }
                 ImGui.EndDisabled();
             }
@@ -221,11 +202,11 @@ public sealed partial class MainWindow
         ImGui.Spacing();
         if(preview.Timeline != null)
         {
-            ImGui.BeginDisabled(_recording != null);
+            ImGui.BeginDisabled(_session.Recorder.IsRecording);
             if(UiWidgets.IconTextButton("apply_imp", FontAwesomeIcon.Check, I18n.T("xcp.import.apply_btn"),
                 I18n.T("xcp.import.apply_btn_tip"), active: true, brioTheme: brioTheme))
             {
-                Try(() => ApplyImport(preview));
+                _session.Try(() => ApplyImport(preview));
                 if(_importPreview == null) ImGui.CloseCurrentPopup();
             }
             ImGui.EndDisabled();
@@ -270,68 +251,23 @@ public sealed partial class MainWindow
         return changed;
     }
 
-    private static int[] FindCutCandidates(IReadOnlyList<XcpFrame> frames)
-    {
-        static Vector3 Step(XcpFrame a, XcpFrame b) => new(Vector3.Distance(a.Pos, b.Pos),
-            2 * MathF.Acos(Math.Clamp(MathF.Abs(Quaternion.Dot(a.Rot, b.Rot)), 0, 1)), MathF.Abs(a.Fov - b.Fov));
-        var result = new List<int>();
-        var previous = Vector3.Zero;
-        var current = frames.Count > 1 ? Step(frames[0], frames[1]) : Vector3.Zero;
-        for(int frame = 1; frame < frames.Count; frame++)
-        {
-            var next = frame + 1 < frames.Count ? Step(frames[frame], frames[frame + 1]) : Vector3.Zero;
-            var limit = Vector3.Max(new Vector3(0.1f, 0.08f, 0.04f), 8 * Vector3.Max(previous, next));
-            if(current.X > limit.X || current.Y > limit.Y || current.Z > limit.Z) result.Add(frame);
-            previous = current; current = next;
-        }
-        return result.ToArray();
-    }
-
-    private static ImportPreview FitPreview(ImportPreview file, int count, Vector3 origin, Quaternion basis, string name,
-        (float pos, float angle, float fov) tolerance, HashSet<int> cuts, CancellationToken token)
-    {
-        var world = new XcpFrame[count];
-        for(int i = 0; i < count; i++)
-        {
-            token.ThrowIfCancellationRequested();
-            var frame = file.Frames[i];
-            world[i] = new XcpFrame(Vector3.Transform(frame.Pos, basis) + origin, Quaternion.Normalize(basis * frame.Rot), frame.Fov);
-        }
-        var fit = XcpMotionImport.Fit(world, tolerance.pos, tolerance.angle, tolerance.fov, token, cuts);
-        return file with { Timeline = fit.Timeline, Details = I18n.T("xcp.fit.details", name, count, fit.NodeCount, fit.CurveKeyCount, $"{fit.PositionError:G4}", $"{fit.AngleError:G4}", $"{fit.FovError:G4}") };
-    }
-
     private void ApplyImport(ImportPreview preview)
     {
-        var project = preview.Timeline!;
-        bool vivacity = _source == BindSource.Vivacity;
-        bool alignFps = vivacity && SourceAvailable && (_syncFpsWithBrio || _sync.Bound);
-        if(alignFps && project.Fps != _brio.TimelineFps)
-        {
-            project = ProjectCodec.Decode(ProjectCodec.Encode(project));
-            project.SetFps(_brio.TimelineFps);
-        }
-        var unresolved = new HashSet<string>();
-        foreach(var constraint in project.Tracks.SelectMany(track => track.TrackConstraints))
-        {
-            var actor = _bones.Resolve(constraint);
-            if(actor == null || _bones.BoneWorld(actor, constraint.Bone, out _) == null)
-                unresolved.Add($"{(constraint.TargetName.Length > 0 ? constraint.TargetName : I18n.T("brio.actor_current_gpose"))} / {constraint.Bone}");
-        }
-        _tl.ReplaceProject(project);
-        _importedVivacityPending = vivacity && _syncLengthWithSource;
-        SyncImportedVivacityLength();
-        _lookSynced = null; _clockEpoch++;
-        Selected = null;
+        _session.Files.Apply(preview);
         _curveTool.ClearSelection(); _curveTool.CurveId = null; _curveTool.PointTrack = null;
         _graphShot = 0; _graphNode = Guid.Empty;
-        _comp = null; _pathHash = ~ComputeHash();
-        RebuildPathIfNeeded();
         _tlw.FitAll(_tl, MathF.Max(500f, ImGui.GetWindowWidth() - (_config.SidebarOpen ? _config.SidebarWidth : 0f)));
         _importPreview = null;
-        var message = I18n.T("xcp.import.applied", Path.GetFileName(preview.Path), _tl.Fps, _tl.Length);
-        if(LengthFromVivacity) message += I18n.T("xcp.import.vivacity_len_synced", _brio.FrameMax);
-        if(unresolved.Count > 0) message += I18n.T("xcp.import.unresolved_constraints", string.Join(I18n.T("common.list_sep"), unresolved));
-        SetStatus(message, unresolved.Count > 0);
+    }
+
+    private void OpenSaveDialog()
+    {
+        FileDialog.SaveFileDialog($"{I18n.T("xcp.dialog.export")}###xcpcam_save", "XAT Camera File{.xcp}", "camera", ".xcp",
+            (ok, path) =>
+            {
+                if(!ok) return;
+                if(!path.EndsWith(".xcp", StringComparison.OrdinalIgnoreCase)) path += ".xcp";
+                if(_session.Files.Export(path, _embedProject)) _lastDir = Path.GetDirectoryName(path) ?? _lastDir;
+            }, _lastDir, true);
     }
 }

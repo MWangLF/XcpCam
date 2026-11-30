@@ -1,6 +1,5 @@
 using Dalamud.Plugin.Services;
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -27,12 +26,15 @@ public sealed class TimelineBake
 
     public string Status { get; private set; } = "";
 
-    private BrioBridge.FreeCam? _undoCam;
-    private IList? _undoKeys;
-    private int _undoFrameMax;
-    public bool CanUndo => _undoCam != null && _undoKeys != null;
+    private readonly BrioBakeUndo<BrioBridge.CameraBakeSnapshot> _undo;
+    public bool CanUndo => _undo.CanUndo;
 
-    public TimelineBake(BrioBridge brio, IPluginLog log) { _brio = brio; _log = log; }
+    public TimelineBake(BrioBridge brio, IPluginLog log)
+    {
+        _brio = brio;
+        _log = log;
+        _undo = new(brio.IsBakeTargetLive, brio.RestoreBake);
+    }
 
     /// <summary>Converts composed bake keys (relative poses) into Brio free-cam keys in world space.</summary>
     public List<BrioBridge.FreeCamKey> ToFreeCamKeys(IReadOnlyList<BakeKey> keys, Vector3 basePos, Quaternion baseRot, out float maxPitch)
@@ -62,40 +64,19 @@ public sealed class TimelineBake
         int lastFrame = keys.Count > 0 ? keys[^1].Frame : 0;
         int cuts = keys.Count(k => k.Step);
 
-        // undo snapshot
-        var current = _brio.GetTrackKeyframes(cam);
-        _undoCam = cam;
-        _undoKeys = current == null ? null : _brio.CopyList(current);
-        _undoFrameMax = _brio.FrameMax;
-
-        if(ClearExisting) _brio.ClearTrack(cam);
-        _brio.AddCameraKeys(cam, keys);
-
-        if(_brio.FrameMax < lastFrame) _brio.FrameMax = lastFrame;
-
-        bool pitchEnabled = false;
-        if(maxPitch > 1.5f && !_brio.GetDelimitAngle(cam))
-        {
-            _brio.SetDelimitAngle(cam, true);
-            pitchEnabled = true;
-        }
-
-        _brio.EnsureInTimeline(cam);
-        _brio.ApplyTimelineFrame();
-
+        var before = _brio.CaptureBake(cam);
+        bool pitchEnabled = maxPitch > 1.5f && !before.DelimitAngle;
         string pitchNote = pitchEnabled ? I18n.T("brio.bake.pitch_note") : "";
-        Status = I18n.T("brio.bake.done", keys.Count, cam.Name, firstFrame, lastFrame, fps, cuts, pitchNote);
+        var status = I18n.T("brio.bake.done", keys.Count, cam.Name, firstFrame, lastFrame, fps, cuts, pitchNote);
+
+        _undo.Bake(before, () => _brio.ApplyBake(before, keys, ClearExisting, pitchEnabled));
+        Status = status;
         _log.Info($"TimelineBake: {keys.Count} keys into {cam.Name}, frames {firstFrame}-{lastFrame} @ {fps}fps, cuts {cuts}, baseFov {BaseFov}");
     }
 
     public void Undo()
     {
-        if(_undoCam == null || _undoKeys == null) return;
-        _brio.RestoreTrackKeyframes(_undoCam, _undoKeys);
-        _brio.FrameMax = _undoFrameMax;
-        _brio.ApplyTimelineFrame();
-        Status = I18n.T("brio.bake.undone", _undoCam.Name);
-        _undoCam = null;
-        _undoKeys = null;
+        if(_undo.Undo(_brio.CaptureBake) is { } restored)
+            Status = I18n.T("brio.bake.undone", restored.Target.Camera.Name);
     }
 }

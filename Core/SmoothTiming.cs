@@ -67,7 +67,7 @@ public static class SmoothTiming
                 foreach(var channel in Enum.GetValues<CameraChannel>()) leg.Channels[channel] = curve;
             }
             else foreach(var channel in Enum.GetValues<CameraChannel>()) leg.Channels[channel] = Make();
-            leg.splitTiming = null; leg.splitCurves = null; leg.splitValues = null;
+            leg.ClearSplitTiming();
             leg.AutoTiming = true;
             leg.AutoSnapshot = leg.Channels.ToDictionary(p => p.Key, p => p.Value.Clone());
         }

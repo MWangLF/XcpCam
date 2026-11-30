@@ -15,6 +15,7 @@
   "common.move": "Move",
   "common.rotate": "Rotate",
   "common.scale": "Scale",
+  "gizmo.screen": "View plane",
   "common.local": "Local",
   "common.world": "World",
   "common.local_space": "Local Space",

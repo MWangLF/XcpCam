@@ -481,8 +481,11 @@ public sealed class CamTimeline
     public void RemoveTrack(int index)
     {
         if(Tracks.Count <= 1 || index < 0 || index >= Tracks.Count) return;
+        int active = ActiveTrackIndex;
         Tracks.RemoveAt(index);
-        ActiveTrackIndex = Math.Min(ActiveTrackIndex, Tracks.Count - 1);
+        ActiveTrackIndex = index < active ? active - 1 : active;
+        SelectNodes(SelectedNodes.ToArray());
+        Touch();
     }
 
     /// <summary>Moves a track up (dir = -1, higher priority) or down (dir = +1).</summary>
@@ -497,19 +500,28 @@ public sealed class CamTimeline
 
     // ---------------- undo ----------------
 
-    internal sealed record ProjectState(int Version, int Fps, int Length, float Playhead, int ActiveTrackIndex,
+    internal sealed record ProjectState(int Fps, int Length, float Playhead, int ActiveTrackIndex,
         int PathInfluence, Guid[] SelectedNodes, List<CamTrack> Tracks, List<CurveObject> Curves);
 
-    internal ProjectState Capture(bool clone) => new(1, Fps, Length, Playhead, _active, PathInfluence,
+    internal ProjectState Capture(bool clone) => new(Fps, Length, Playhead, _active, PathInfluence,
         SelectedNodes.ToArray(), clone ? Tracks.Select(t => t.Clone()).ToList() : Tracks,
         clone ? Curves.Select(c => c.Clone()).ToList() : Curves);
 
     public void ReplaceProject(CamTimeline project)
     {
         ArgumentNullException.ThrowIfNull(project);
-        var prepared = ProjectCodec.Decode(ProjectCodec.Encode(project)).Capture(false);
+        var prepared = project.CopyProject().Capture(false);
         SaveHistory(true);
         Apply(prepared, true);
+    }
+
+    public CamTimeline CopyProject()
+    {
+        var state = Capture(true);
+        ProjectValidation.Validate(state);
+        var copy = new CamTimeline();
+        copy.Restore(state, true);
+        return copy;
     }
 
     public void Snapshot() => SaveHistory(false);

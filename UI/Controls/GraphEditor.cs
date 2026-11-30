@@ -394,7 +394,7 @@ public sealed class GraphEditor
     }
     private static (double start, double size) Weight(ShotCurves shot, MotionInterval leg, CameraChannel channel)
     {
-        var weights = shot.Intervals.Select(i => channel == CameraChannel.Position ? SmoothTiming.Distance(i) : Math.Abs(i.Ranges[channel].end - i.Ranges[channel].start)).ToArray();
+        var weights = shot.Intervals.Select(i => channel == CameraChannel.Position ? SmoothTiming.Distance(i) : i.ParameterSpan(channel)).ToArray();
         double total = weights.Sum();
         if(total <= 1e-12) { Array.Fill(weights, 1); total = weights.Length; }
         int index = shot.Intervals.IndexOf(leg); double start = weights.Take(index).Sum() / total;
