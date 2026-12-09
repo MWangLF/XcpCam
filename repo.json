@@ -1,4 +1,21 @@
-﻿[
+[
+  {
+    "Author": "MWangLF",
+    "Name": "DJstudio",
+    "Punchline": "本地曲库、播放队列和 Penumbra 动作音乐。",
+    "Description": "导入本地音频，预听或排队播放，也可以转换成 SCD，为选定的 FF14 动作创建 Penumbra 音效替换。使用 /djstudio 打开。内置 MP3/OGG/WAV/AIFF/FLAC 等解码与 Vorbis/MS ADPCM 编码，无需安装 FFmpeg。",
+    "InternalName": "DJstudio",
+    "AssemblyVersion": "0.1.0.0",
+    "RepoUrl": "https://github.com/MWangLF/Blackest-Night",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/MWangLF/Blackest-Night/releases/download/v0.1.0/DJstudio-0.1.0.zip",
+    "DownloadLinkUpdate": "https://github.com/MWangLF/Blackest-Night/releases/download/v0.1.0/DJstudio-0.1.0.zip",
+    "DownloadLinkTesting": "https://github.com/MWangLF/Blackest-Night/releases/download/v0.1.0/DJstudio-0.1.0.zip",
+    "Tags": ["audio", "music", "penumbra", "scd"]
+  },
   {
     "Author": "MWangLF",
     "Name": "XcpCam",
