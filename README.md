@@ -54,6 +54,10 @@
    ```text
    https://raw.githubusercontent.com/MWangLF/XcpCam/main/repo.json
    ```
+   也可以改用 Blackest Night 公共清单（同时收录 DJstudio 与 XcpCam）：
+   ```text
+   https://raw.githubusercontent.com/MWangLF/Blackest-Night/main/repo.json
+   ```
 3. 打开 `/xlplugins`，搜索并安装 **XcpCam**。
 4. 进入 GPose 时会自动打开面板，也可随时输入 `/xcpcam` 手动开关。
 
