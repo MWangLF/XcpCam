@@ -65,6 +65,7 @@ public sealed partial class MainWindow
         else if(!canExport)
             UiWidgets.Tooltip(I18n.T("xcp.menu.export_disabled_tip"));
 
+        if(ImGui.MenuItem(I18n.T("render.title"), "", false, canExport)) OpenRenderSettings();
         ImGui.Separator();
         if(ImGui.MenuItem(I18n.T("xcp.menu.embed_project"), "", _embedProject)) _embedProject = !_embedProject;
         UiWidgets.Tooltip(I18n.T("xcp.menu.embed_project_tip"));

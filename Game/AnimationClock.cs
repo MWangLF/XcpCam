@@ -56,6 +56,8 @@ public sealed unsafe class AnimationClock
         return control;
     }
 
+    internal bool TryObserve(out AnimationSample sample) => GetControl(out sample, out _) != null;
+
     public void Reset()
     {
         Available = false;

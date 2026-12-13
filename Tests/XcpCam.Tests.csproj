@@ -6,8 +6,11 @@
 		<ImplicitUsings>disable</ImplicitUsings>
 	</PropertyGroup>
 	<ItemGroup>
+		<Compile Remove="GpuReadback\**" />
 		<ProjectReference Include="..\Core\XcpCam.Core.csproj" />
 		<Compile Include="..\Brio\BrioTransactions.cs" Link="Brio\BrioTransactions.cs" />
+		<Compile Include="..\Game\PhysicsFixLease.cs" Link="Game\PhysicsFixLease.cs" />
+		<Compile Include="..\Rendering\*.cs" Link="Rendering\%(Filename)%(Extension)" />
 		<None Update="Fixtures\*.xcp" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 </Project>

@@ -25,6 +25,7 @@ internal sealed class EditorSession : IDisposable
     public XcpProjectFiles Files { get; }
     public TimelineSync Sync { get; }
     public TimelineBake Bake { get; }
+    public SceneStepSession Render { get; }
     public string Status { get; private set; } = "";
     public bool StatusIsError { get; private set; }
     public bool LookThrough { get; private set; }
@@ -32,7 +33,8 @@ internal sealed class EditorSession : IDisposable
     public string LookThroughTooltip => !_brio.IsConnected ? I18n.T("preview.need_brio")
         : Composition.Composer == null ? I18n.T("preview.need_node") : I18n.T("preview.tip");
 
-    public EditorSession(ITargetManager targets, IClientState clientState, IPluginLog log, BrioBridge brio, BoneSource bones)
+    public EditorSession(ITargetManager targets, IClientState clientState, IPluginLog log, BrioBridge brio, BoneSource bones,
+        ViewportFrameSource frames, RenderPhysics physics)
     {
         _targets = targets;
         _log = log;
@@ -53,6 +55,7 @@ internal sealed class EditorSession : IDisposable
         Playback.SourceChanging += UnbindOnSourceChange;
         Bake = new TimelineBake(brio, log);
         Files = new XcpProjectFiles(this, targets, bones, brio, log);
+        Render = new SceneStepSession(this, brio, bones, targets, frames, physics, log);
         I18n.LanguageChanged += OnLanguageChanged;
     }
 
@@ -60,6 +63,11 @@ internal sealed class EditorSession : IDisposable
     {
         _bones.NewTick();
         NodeRange.Center = gpose && CameraCapture.TryGetBase(_targets, out var pos, out _, out _, out _) ? pos : null;
+        if(Render.Active)
+        {
+            Render.Tick(gpose);
+            if(gpose) return;
+        }
         if(!gpose)
         {
             if(_wasGpose)
@@ -157,13 +165,18 @@ internal sealed class EditorSession : IDisposable
         _lookSynced = Timeline.Playhead;
         var pose = composer.Sample(Timeline.Playhead);
         if(!XcpMath.IsFinite(pose.Pos) || !XcpMath.IsFinite(pose.Rot) || !float.IsFinite(pose.Fov)) return;
-        var position = NodeRange.ClampWorld(pose.Pos);
-        var (yaw, pitch, roll) = FreeCamMath.FromWorldRotation(Quaternion.Normalize(pose.Rot));
-        if(!_brio.SetCurrentFreeCamPose(position, yaw, pitch, roll, pose.Fov - Bake.BaseFov))
+        if(!ApplyCamera(pose))
         {
             LookThrough = false;
             SetStatus(I18n.T("preview.need_free_cam_live"), true);
         }
+    }
+
+    internal bool ApplyCamera(XcpFrame pose, bool render = false)
+    {
+        var position = NodeRange.ClampWorld(pose.Pos);
+        var (yaw, pitch, roll) = FreeCamMath.FromWorldRotation(Quaternion.Normalize(pose.Rot));
+        return _brio.SetCurrentFreeCamPose(position, yaw, pitch, roll, render ? pose.Fov : pose.Fov - Bake.BaseFov);
     }
 
     public void ImportedProject()
@@ -216,6 +229,7 @@ internal sealed class EditorSession : IDisposable
 
     public void Dispose()
     {
+        Render.Dispose();
         I18n.LanguageChanged -= OnLanguageChanged;
         Playback.SourceChanging -= UnbindOnSourceChange;
         try { Sync.Unbind(); } catch(Exception ex) { _log.Warning(ex, "XAT unbind failed during unload"); }

@@ -31,7 +31,7 @@ public sealed class Plugin : IDalamudPlugin
     private bool _pathOpenBeforeGpose, _constraintsOpenBeforeGpose, _brioOpenBeforeGpose, _settingsOpenBeforeGpose;
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, ITargetManager targets, IClientState clientState,
-        IGameGui gameGui, IFramework framework, IPluginLog log, IObjectTable objects)
+        IGameGui gameGui, IFramework framework, IPluginLog log, IObjectTable objects, IGameInteropProvider interop)
     {
         _pi = pi;
         _commands = commands;
@@ -44,7 +44,8 @@ public sealed class Plugin : IDalamudPlugin
         _brio = new BrioBridge(log);
         var overlay = new Overlay(gameGui, clientState, targets);
         var bones = new BoneSource(objects, targets, clientState);
-        _session = new EditorSession(targets, clientState, log, _brio, bones);
+        var physics = new RenderPhysics(pi, commands, interop, log);
+        _session = new EditorSession(targets, clientState, log, _brio, bones, new ViewportFrameSource(gameGui, pi.UiBuilder), physics);
         _main = new MainWindow(targets, clientState, _brio, overlay, bones, config, () => pi.SavePluginConfig(config), _session);
         _overlayWindow = new OverlayWindow(_main.DrawOverlay, () => _main.OverlayWantsInput);
         _viewportToolbar = new ViewportToolbarWindow(_main, clientState, _session);
@@ -57,6 +58,7 @@ public sealed class Plugin : IDalamudPlugin
         _brioWindow = new SubWindow(() => $"{I18n.T("window.brio")}###xcpcam_brio_window", new Vector2(620, 460), new Vector2(460, 340),
             () => config.UseBrioTheme, _main.DrawBrioWindow);
 
+        _main.IsPhysicsFixLoaded = physics.IsFixLoaded;
         _main.OnOpenSettings = () => _settingsWindow.IsOpen = true;
         _main.OnOpenMiniTimelineSettings = _settingsWindow.OpenMiniTimelineTab;
         _main.OnToggleViewportToolbar = () =>
@@ -118,14 +120,22 @@ public sealed class Plugin : IDalamudPlugin
     {
         _brio.Tick();
         bool gpose = _clientState.IsGPosing;
+        if(_session.Render.Active && MainWindow.RenderCancelPressed()) _session.Render.Cancel();
         _main.UpdateGposeVisibility(gpose);
         _session.Update(gpose, (float)framework.UpdateDelta.TotalSeconds);
     }
 
     private void Draw()
     {
+        if(_session.Render.Active)
+        {
+            _session.Render.Draw();
+            _main.DrawRenderProgress();
+            return;
+        }
         _overlayWindow.IsOpen = _clientState.IsGPosing;
         _windows.Draw();
+        _main.DrawRenderSettings();
         _main.FileDialog.Draw();
     }
 

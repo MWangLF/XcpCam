@@ -8,20 +8,22 @@
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<ProduceReferenceAssembly>false</ProduceReferenceAssembly>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-		<Version>0.1.0.1</Version>
+		<Version>0.1.0.2</Version>
 	</PropertyGroup>
 
 	<ItemGroup>
 		<Compile Remove="Core\**;Tests\**" />
 		<None Remove="Core\**;Tests\**" />
 		<ProjectReference Include="Core\XcpCam.Core.csproj" />
+		<Reference Include="TerraFX.Interop.Windows" Private="false" />
 	</ItemGroup>
 
 	<Target Name="UpdatePluginRepository" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true'">
 		<PropertyGroup>
 			<RepositoryJson>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/repo.template.json').Replace('__VERSION__', '$(Version)'))</RepositoryJson>
 		</PropertyGroup>
-		<WriteLinesToFile File="$(MSBuildProjectDirectory)/repo.json" Lines="$(RepositoryJson)" Overwrite="true" Encoding="UTF-8" WriteOnlyWhenDifferent="true" />
+		<WriteLinesToFile File="$(MSBuildProjectDirectory)/repo.json" Lines="$(RepositoryJson)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+		<WriteLinesToFile File="$(MSBuildProjectDirectory)/repo.single.json" Lines="$(RepositoryJson)" Overwrite="true" Encoding="UTF-8" WriteOnlyWhenDifferent="true" />
 	</Target>
 
 </Project>

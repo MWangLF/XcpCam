@@ -16,7 +16,7 @@ namespace XcpCam.BrioInterop;
 /// framework thread. Resolution is retried periodically; missing members disable the features using them.
 /// Verified against Brio 0.8.0.12.
 /// </summary>
-public sealed class BrioBridge
+public sealed partial class BrioBridge
 {
     private const BindingFlags Inst = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     private const BindingFlags Stat = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;

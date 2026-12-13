@@ -9,6 +9,14 @@ using XcpCam.Core;
 int fails = 0;
 void Check(bool ok, string name) { Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {name}"); if(!ok) fails++; }
 
+if(args is ["--render-test", var directory])
+{
+    if(!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+    XcpCam.Tests.RenderTests.Encode(directory);
+    return 0;
+}
+XcpCam.Tests.RenderTests.Run(Check);
+XcpCam.Tests.RenderPhysicsTests.Run(Check);
 XcpCam.Tests.TransportTests.Run(Check);
 XcpCam.Tests.CurveTests.Run(Check);
 XcpCam.Tests.ShotCurveTests.Run(Check);
