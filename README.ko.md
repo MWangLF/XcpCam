@@ -13,7 +13,7 @@
   <a href="README.ko.md"><img alt="한국어" src="https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-blue?style=flat-square"></a>
 </p>
 
-> **현재 버전: 0.1.0.5**. 플러그인은 지속적으로 업데이트되고 있으며, 버그 제보나 기능 제안은 [GitHub Issues](https://github.com/MWangLF/XcpCam/issues)로 남겨 주세요.
+> **현재 버전: 0.1.0.6**. 플러그인은 지속적으로 업데이트되고 있으며, 버그 제보나 기능 제안은 [GitHub Issues](https://github.com/MWangLF/XcpCam/issues)로 남겨 주세요.
 
 **XcpCam**은 FFXIV GPose에서 카메라 워크를 직관적으로 제작·편집할 수 있는 Dalamud 플러그인입니다. 게임 화면에서 직접 카메라 노드, Blender 스타일의 3D 커브, 본(Bone) 추적 제약 조건을 배치하고, 프레임 기반 멀티트랙 타임라인과 그래프 에디터로 정밀하게 다듬을 수 있습니다. XAT / Brio 호환 `.xcp` 파일 내보내기는 물론 **Brio**의 Vivacity 타임라인 및 캐릭터 애니메이션과의 실시간 연동도 지원합니다.
 

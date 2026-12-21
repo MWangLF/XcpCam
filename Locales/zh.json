@@ -31,15 +31,12 @@
   "common.duplicate": "复制",
   "common.undo": "撤销",
   "common.redo": "重做",
-
   "plugin.command_help": "打开 XcpCam：在相机时间轴上摆放镜头节点，生成平滑运镜，导出 .xcp / 联动 Brio 灵动时间轴",
-
   "window.settings": "XcpCam 设置",
   "window.viewport_toolbar": "XcpCam 工具",
   "window.path": "XcpCam - 路径",
   "window.constraints": "XcpCam - 约束",
   "window.brio": "XcpCam - Brio 联动",
-
   "topbar.file": "文件",
   "topbar.file_tip": "导入 / 导出 .xcp 与工程嵌入选项",
   "topbar.tab_timeline": "时间轴",
@@ -56,13 +53,11 @@
   "topbar.sidebar_collapse_tip": "折叠右侧属性栏 (N-Panel)",
   "topbar.sidebar_expand_tip": "展开右侧属性栏 (N-Panel)",
   "topbar.not_gpose_warn": "当前未处于 GPose，镜头抓取与实时视口功能暂不可用。",
-
   "preview.need_brio": "需要连接 Brio。",
   "preview.need_node": "需要至少一个镜头节点。",
   "preview.tip": "将 Brio 当前自由相机放到播放头位置，实时查看这一帧画面。\n暂停时可自由旋转视角、调整 FoV；播放或拖动播放头时自动同步回运镜。",
   "preview.need_free_cam": "请先在 Brio 中切换到一个自由相机（Free）。",
   "preview.need_free_cam_live": "镜头预览需要 Brio 当前相机是自由相机（Free）。",
-
   "transport.play_anim_tip": "播放 / 暂停目标角色动画",
   "transport.play_vivacity_tip": "播放 / 暂停 Brio 灵动时间轴",
   "transport.first_tip": "跳到起始帧 (F0)",
@@ -72,7 +67,6 @@
   "transport.last_tip": "跳到末帧 (F{0})",
   "transport.loop_on_tip": "循环播放：开",
   "transport.loop_off_tip": "循环播放：关",
-
   "mini.track_tip": "切换当前激活轨道（鼠标滚轮配合快捷键可上下滚动或缩放轨道行）",
   "mini.frame_input_tip": "当前帧（输入帧号跳转）",
   "mini.overlay_on_tip": "视口叠加层：开（点击隐藏路径与视锥）",
@@ -80,7 +74,6 @@
   "mini.fit_all_tip": "框显全部时间轴",
   "mini.expand_main_tip": "展开 XcpCam 主窗口",
   "mini.settings_tip": "简易时间轴位置与大小设置",
-
   "toolbar.overlay_on_tip": "叠加层：开（点击隐藏路径与视锥）",
   "toolbar.overlay_off_tip": "叠加层：关（点击显示路径与视锥）",
   "toolbar.gizmo_on_tip": "操作轴：开（点击关闭）",
@@ -109,7 +102,6 @@
   "toolbar.ctx.camera_group": "镜头组 ({0})",
   "toolbar.ctx.camera_node": "镜头 {0} · F{1}",
   "toolbar.ctx.quick_actions": "快捷操作",
-
   "sidebar.gizmo_title": "视口与操作轴",
   "sidebar.gizmo_overlay_on": "叠加层：开（路径与视锥）",
   "sidebar.gizmo_overlay_off": "叠加层：关",
@@ -120,7 +112,6 @@
   "sidebar.gizmo_target_curve": "· 曲线",
   "sidebar.gizmo_target_camera": "· 镜头",
   "sidebar.gizmo_target_tip": "操作轴自动作用于最后选中的对象：镜头节点或曲线控制点/手柄/曲线对象。",
-
   "ctx.curve_points": "曲线控制点",
   "ctx.curve_handle": "曲线手柄",
   "ctx.curve_selection": "曲线选区",
@@ -130,7 +121,6 @@
   "ctx.jump_to_frame": "跳转至 F{0}",
   "ctx.hard_cut": "硬切",
   "ctx.delete_selected": "删除所选 ({0})",
-
   "timeline.btn_insert": "插帧",
   "timeline.btn_insert_tip": "在当前播放头所在帧添加镜头节点（该帧已有节点则替换其镜头）。",
   "timeline.btn_append": "追加",
@@ -176,7 +166,6 @@
   "timeline.track_solo_tip": "独奏：仅输出独奏轨道",
   "timeline.track_del_last_tip": "至少保留一条轨道",
   "timeline.track_del_tip": "删除轨道（可撤销）",
-
   "inspector.title": "节点属性",
   "inspector.empty_no_nodes": "尚无镜头节点。\n在 GPose 中摆好机位后点击「+ 插帧」。",
   "inspector.empty_hint": "在时间轴或视口中点选镜头节点或曲线控制点以编辑属性。",
@@ -226,7 +215,6 @@
   "inspector.cps_unvisited_suffix": "（{0} 点未经过）",
   "inspector.cps_unfollowed": "此路径未被镜头轨道跟随。",
   "inspector.cps_delete_tip": "删除所选控制点",
-
   "anchor.camera": "锚定镜头",
   "anchor.timeline": "锚定时间轴",
   "anchor.scope_note": "锚定作用于整条曲线的全部节点。",
@@ -238,7 +226,6 @@
   "anchor.err_no_visit": "镜头没有经过这条曲线的任何节点，无法锚定时间轴。",
   "anchor.already_timeline": "这条曲线已经是锚定时间轴。",
   "anchor.already_camera": "这条曲线已经是锚定镜头。",
-
   "status.brio_disconnected": "未连接 Brio",
   "status.brio_vivacity": "Brio 灵动 ({0}fps)",
   "status.brio_anim": "动画进度条 ({0}fps)",
@@ -247,7 +234,7 @@
   "status.summary": "{0} 轨 · {1} 镜头 · 总长 {2} 帧",
   "status.ready_hint": "就绪 · 在 GPose 中摆好机位后点「+ 插帧」",
   "status.no_gpose_target": "无 GPose 目标",
-  "status.no_gpose_target_tip": "未选中 GPose 目标。镜头与曲线为世界坐标，可正常编辑；导出 .xcp 或联动 XAT 时需先选中目标。",
+  "status.no_gpose_target_tip": "未选中 GPose 目标。世界坐标与已指定角色的轨道仍可编辑；使用「当前 GPose 目标」参考系、导出 .xcp 或联动 XAT 时需先选中目标。",
   "status.vivacity_fps_synced": "已同步灵动时间轴 {0} fps，镜头时间按秒换算。",
   "status.vivacity_fps_sync_paused": "{0} 已暂停自动帧率同步。",
   "status.anim_changed_retry": "目标或动画刚刚更换，请等待一帧后重试。",
@@ -297,7 +284,6 @@
   "status.export_cut_note": "，{0} 处切镜（.xcp 切镜处约有 1 帧过渡）",
   "status.export_ok": "已导出 {0} 帧 (30fps){1} → {2}",
   "status.export_failed": "导出失败：{0}",
-
   "brio.source.vivacity": "灵动时间轴",
   "brio.source.animation": "动画进度条",
   "brio.source.vivacity_tip": "Brio 灵动时间轴（Vivacity），支持帧率与总长双向同步。",
@@ -378,7 +364,6 @@
   "brio.bake.pitch_note": "；俯仰角超过 ±86°，已为该相机开启 Brio 的「解除角度限制」",
   "brio.bake.done": "已烘焙 {0} 个关键帧到「{1}」（第 {2}–{3} 帧 @ {4}fps，{5} 处硬切）{6}",
   "brio.bake.undone": "已撤销对「{0}」的烘焙",
-
   "xcp.import_modal.title": "导入 .xcp 预览",
   "xcp.dialog.import": "导入 XCP",
   "xcp.dialog.export": "导出 XAT Camera",
@@ -457,6 +442,12 @@
   "space.overall_pos_world_project_tip": "整个工程全部镜头的整体中心（世界坐标）。拖动可整体平移所有轨道与路径，保持相对形状不变。",
   "space.overall_pos_actor_track_tip": "当前轨道全部镜头的整体中心（相对绑定角色的局部偏移）。拖动可整体调整位置，(0, 0, 0) 表示中心位于角色处。",
   "space.overall_pos_actor_project_tip": "整个工程全部镜头的整体中心（相对绑定角色的局部偏移）。拖动可整体调整位置，(0, 0, 0) 表示中心位于角色处。",
+  "space.overall_rot": "整体旋转 (°)",
+  "space.overall_rot_empty_tip": "当前作用域没有可旋转的镜头节点或路径曲线。",
+  "space.overall_rot_world_track_tip": "以当前轨道整体中心为轴（世界坐标：偏航 / 俯仰 / 滚转，单位度）整体旋转该轨道与独占路径。拖动实时预览，松手归零。",
+  "space.overall_rot_world_project_tip": "以整个工程整体中心为轴（世界坐标：偏航 / 俯仰 / 滚转，单位度）整体旋转所有轨道与路径。拖动实时预览，松手归零。",
+  "space.overall_rot_actor_track_tip": "以当前轨道整体中心为轴（绑定角色局部坐标：偏航 / 俯仰 / 滚转，单位度）整体旋转该轨道与独占路径。拖动实时预览，松手归零。",
+  "space.overall_rot_actor_project_tip": "以整个工程整体中心为轴（绑定角色局部坐标：偏航 / 俯仰 / 滚转，单位度）整体旋转所有轨道与路径。拖动实时预览，松手归零。",
   "space.center_now": "居中到角色",
   "space.center_now_track_tip": "按当前轨道摄像机的整体中心一键偏移到绑定角色位置（可撤销）。",
   "space.center_now_project_tip": "按整个工程摄像机的整体中心一键偏移到绑定角色位置（可撤销）。",
@@ -497,7 +488,7 @@
   "xcp.import.fit_btn": "按此基准重建预览",
   "xcp.import.fit_btn_tip": "以当前 GPose 目标为坐标基准拟合可编辑的镜头关键帧与通道曲线。",
   "xcp.import.ready": "时间轴已就绪",
-  "xcp.import.world_note": "按制作时的世界坐标恢复；骨骼约束将在当前场景中自动重新绑定。",
+  "xcp.import.world_note": "按制作时的世界、绑定角色坐标恢复；骨骼约束将在当前场景中自动重新绑定。",
   "xcp.import.apply_btn": "替换当前时间轴（可撤销）",
   "xcp.import.apply_btn_tip": "使用导入结果替换当前工程，可通过撤销恢复原时间轴。",
   "xcp.fit.options": "重建精度与疑似切点",
@@ -512,7 +503,6 @@
   "xcp.import.applied": "已导入 {0}（{1} fps，总长 {2} 帧）。",
   "xcp.import.vivacity_len_synced": "灵动时间轴总长已同步为 {0} 帧。",
   "xcp.import.unresolved_constraints": "请在约束页重新选择角色或骨骼：{0}",
-
   "settings.tab.general": "常规与显示",
   "settings.tab.mini_timeline": "简易时间轴",
   "settings.tab.shortcuts": "快捷键",
@@ -559,10 +549,9 @@
   "settings.overlay.show_labels": "编号与帧标签",
   "settings.overlay.frustum_size": "视锥大小",
   "settings.range.title": "移动限制",
-  "settings.range.tip": "镜头节点距当前 GPose 目标不超过此距离（{0}–{1} 米，默认 {2} 米）；无目标时不限制。\n节点与曲线均保存世界坐标，仅在导出 .xcp / 联动 XAT 时换算为相对目标。\n作用于操作轴、位置输入与实时预览；已有节点不会自动挪动，下次编辑时才受限。",
+  "settings.range.tip": "镜头节点距参考基准不超过此距离（{0}–{1} 米，默认 {2} 米）：世界坐标相对当前 GPose 目标（无目标时不限制），绑定角色坐标相对所绑角色。\n节点与曲线按各自参考坐标系（世界或绑定角色）保存，导出 .xcp / 联动 XAT 时换算为相对目标。\n作用于操作轴、位置输入与实时预览；已有节点不会自动挪动，下次编辑时才受限。",
   "settings.range.radius": "移动半径 (米)",
   "settings.range.reset_tip": "恢复默认范围（{0} 米）。",
-
   "shortcut.hint": "点击下拉框修改绑定；更改即时生效并自动保存。",
   "shortcut.reset_tip": "将所有快捷键与鼠标组合恢复默认配置。",
   "shortcut.col.action": "操作",
@@ -582,7 +571,6 @@
   "shortcut.act.zoom_x": "滚轮缩放横轴",
   "shortcut.act.zoom_y": "滚轮缩放纵轴 / 轨道高度",
   "shortcut.act.scroll_y": "滚轮纵向滚动",
-
   "curve.tilt_fmt": "倾斜 %.1f°",
   "curve.tilt_label": "倾斜 (°)",
   "curve.tilt_tip": "沿曲线的滚转，仅在约束开启「跟随朝向」时生效。",
@@ -617,7 +605,7 @@
   "curve.axis_on_tip": "路径操作轴：开（点击隐藏控制点与贝塞尔手柄）",
   "curve.axis_off_tip": "路径操作轴：关（点击在游戏画面中显示控制点与贝塞尔手柄）",
   "curve.axis_panel_tip": "开启后在游戏画面中显示当前路径的控制点、贝塞尔手柄及物体模式中心。\n被当前轨道跟随的曲线，其控制点始终可直接点选。",
-  "curve.panel_help": "曲线与镜头节点均采用世界坐标。\n参照 Blender：物体模式整体移动/旋转/缩放；编辑模式调整控制点与贝塞尔手柄。",
+  "curve.panel_help": "曲线与镜头节点按各自参考坐标系（世界坐标或绑定角色坐标）存储，可在侧栏「参考坐标系」中切换。\n参照 Blender：物体模式整体移动/旋转/缩放；编辑模式调整控制点与贝塞尔手柄。",
   "curve.node_path_item": "「{0}」节点路径",
   "curve.node_path_overridden": "「{0}」节点路径 (已覆盖)",
   "curve.node_path_tip": "由镜头节点自动生成的默认贝塞尔轨迹。",
@@ -679,7 +667,6 @@
   "curve.summary.empty": "空",
   "curve.summary.part": "{0} {1}点",
   "curve.summary.part_cyclic": "{0}环 {1}点",
-
   "constraint.summary_title": "轨道约束",
   "constraint.summary_title_count": "轨道约束 ({0})",
   "constraint.win_close_tip": "关闭「约束」编辑窗口",
@@ -767,7 +754,6 @@
   "constraint.rec.btn_all": "烘焙全部轨迹",
   "constraint.rec.btn_all_tip": "从 F{0} 播放到 F{1}，逐帧记录全部启用约束的骨骼轨迹，供导出 .xcp / XAT / 烘焙使用。",
   "constraint.rec.footer_hint": "轨道范围 F{0}–F{1} · 骨骼随动画移动时请先烘焙再导出",
-
   "graph.no_keys_hint": "当前轨道尚无镜头关键帧，请先在「时间轴」页插帧。",
   "graph.status_anchors_synced": "速度曲线已生效，曲线节点的时间轴位置已按实际经过帧同步。",
   "graph.mode.channel": "通道曲线",
@@ -858,7 +844,7 @@
   "graph.sg_fit_sel_tip": "缩放视图聚焦当前选中关键帧。",
   "graph.sg_normalize": "归一化",
   "graph.sg_normalize_tip": "将多条不同量纲的可见通道归一化到 [-1, 1] 方便同屏对比。",
-  "graph.sg_help_base": "横轴为实际帧。路径进度为沿路径长度比例（0–1），位置偏移为叠加在路径上的世界坐标米，旋转与 FoV 为度。\n",
+  "graph.sg_help_base": "横轴为实际帧。路径进度为沿路径长度比例（0–1），位置偏移为叠加在路径上的当前参考坐标系偏移（世界或绑定角色，单位米），旋转与 FoV 为度。\n",
   "graph.sg_help_follow": "当前轨道跟随曲线：路径进度可上下拖动改变节点在曲线上的位置，手柄调节快慢。",
   "graph.sg_help_nodepath": "节点路径形状在游戏视口中调手柄；此处路径进度由节点位置决定，手柄用于调速。",
   "graph.sg_selected_count": "已选 {0}",
@@ -881,7 +867,6 @@
   "graph.sg_move_ok": "已编辑关键帧。",
   "graph.sg_fit_sel_none": "没有可用于适配视图的可见所选关键帧。",
   "graph.sg_locked": "通道曲线已锁定，请先切换模式。",
-
   "overlay.cut_label": "切 F{0}",
   "overlay.jump_before": "跳变前",
   "overlay.jump_after": "跳变后",
@@ -890,7 +875,6 @@
   "overlay.tooltip_pick_handle": "单击选中手柄",
   "overlay.tooltip_pick_follow_point": "{0} · P{1}（{2}）\n单击选中曲线节点",
   "overlay.tooltip_pick_camera": "单击选中镜头节点",
-
   "capture.anim.no_actor": "找不到绑定的角色（没有 GPose 目标，或所选角色已不在场景中）",
   "capture.anim.no_model": "目标没有模型",
   "capture.anim.not_char": "目标不是角色",
@@ -916,7 +900,6 @@
   "capture.cam.no_manager": "CameraManager 不可用",
   "capture.cam.no_active": "没有活动相机",
   "capture.cam.invalid_view": "视图矩阵无效：{0}",
-
   "core.default_track_name": "镜头 {0}",
   "core.fps_collision": "轨道「{0}」的第 {1} 帧换算后都落在第 {2} 帧。",
   "core.timeline_anchor_notice": "锚点保留小数帧。编辑速度曲线会同步曲线节点的经过帧；拖动曲线节点则按新锚点重新定时。切换锚定或编辑时间会改变速度，部分镜头位置可能变化；可撤销。",

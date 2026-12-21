@@ -31,15 +31,12 @@
   "common.duplicate": "Duplicate",
   "common.undo": "Undo",
   "common.redo": "Redo",
-
   "plugin.command_help": "Open XcpCam: place camera nodes on a timeline, generate smooth camera motion, export .xcp / sync with Brio Vivacity timeline",
-
   "window.settings": "XcpCam Settings",
   "window.viewport_toolbar": "XcpCam Tools",
   "window.path": "XcpCam - Paths",
   "window.constraints": "XcpCam - Constraints",
   "window.brio": "XcpCam - Brio Sync",
-
   "topbar.file": "File",
   "topbar.file_tip": "Import / export .xcp files and project embedding options",
   "topbar.tab_timeline": "Timeline",
@@ -56,13 +53,11 @@
   "topbar.sidebar_collapse_tip": "Collapse right inspector panel (N-Panel)",
   "topbar.sidebar_expand_tip": "Expand right inspector panel (N-Panel)",
   "topbar.not_gpose_warn": "Not currently in GPose. Camera capture and live viewport features are unavailable.",
-
   "preview.need_brio": "Requires Brio connection.",
   "preview.need_node": "Requires at least one camera node.",
   "preview.tip": "Places Brio's active free camera at the playhead to preview this frame in real time.\nYou can freely adjust angle and FoV while paused; playing or scrubbing re-syncs to the camera path.",
   "preview.need_free_cam": "Please switch to a Free Camera in Brio first.",
   "preview.need_free_cam_live": "Live Preview requires Brio's active camera to be a Free Camera.",
-
   "transport.play_anim_tip": "Play / Pause target character animation",
   "transport.play_vivacity_tip": "Play / Pause Brio Vivacity timeline",
   "transport.first_tip": "Jump to first frame (F0)",
@@ -72,7 +67,6 @@
   "transport.last_tip": "Jump to last frame (F{0})",
   "transport.loop_on_tip": "Loop playback: On",
   "transport.loop_off_tip": "Loop playback: Off",
-
   "mini.track_tip": "Switch active track (scroll wheel with modifiers to scroll or zoom track lanes)",
   "mini.frame_input_tip": "Current frame (enter a frame number to jump)",
   "mini.overlay_on_tip": "Viewport Overlay: On (click to hide path & frustums)",
@@ -80,7 +74,6 @@
   "mini.fit_all_tip": "Fit entire timeline",
   "mini.expand_main_tip": "Expand XcpCam main window",
   "mini.settings_tip": "Mini Timeline position & size settings",
-
   "toolbar.overlay_on_tip": "Overlay: On (click to hide path & frustums)",
   "toolbar.overlay_off_tip": "Overlay: Off (click to show path & frustums)",
   "toolbar.gizmo_on_tip": "Gizmo: On (click to disable)",
@@ -109,7 +102,6 @@
   "toolbar.ctx.camera_group": "Cam Group ({0})",
   "toolbar.ctx.camera_node": "Cam {0} · F{1}",
   "toolbar.ctx.quick_actions": "Quick Actions",
-
   "sidebar.gizmo_title": "Viewport & Gizmo",
   "sidebar.gizmo_overlay_on": "Overlay: On (path & frustums)",
   "sidebar.gizmo_overlay_off": "Overlay: Off",
@@ -120,7 +112,6 @@
   "sidebar.gizmo_target_curve": "· Curve",
   "sidebar.gizmo_target_camera": "· Camera",
   "sidebar.gizmo_target_tip": "The gizmo automatically targets the last selected item: camera node or curve point / handle / object.",
-
   "ctx.curve_points": "Curve Points",
   "ctx.curve_handle": "Curve Handle",
   "ctx.curve_selection": "Curve Selection",
@@ -130,7 +121,6 @@
   "ctx.jump_to_frame": "Jump to F{0}",
   "ctx.hard_cut": "Hard Cut",
   "ctx.delete_selected": "Delete Selected ({0})",
-
   "timeline.btn_insert": "Key",
   "timeline.btn_insert_tip": "Add a camera node at the playhead (replaces an existing node on that frame).",
   "timeline.btn_append": "Append",
@@ -176,7 +166,6 @@
   "timeline.track_solo_tip": "Solo: output soloed tracks only",
   "timeline.track_del_last_tip": "At least one track must remain",
   "timeline.track_del_tip": "Delete track (undoable)",
-
   "inspector.title": "Inspector",
   "inspector.empty_no_nodes": "No camera nodes yet.\nFrame your camera in GPose and click \"+ Key\".",
   "inspector.empty_hint": "Select a camera node or curve control point in the timeline or viewport to inspect.",
@@ -226,7 +215,6 @@
   "inspector.cps_unvisited_suffix": " ({0} unvisited)",
   "inspector.cps_unfollowed": "This curve is not followed by any camera track.",
   "inspector.cps_delete_tip": "Delete selected control points",
-
   "anchor.camera": "Anchor to Camera",
   "anchor.timeline": "Anchor to Timeline",
   "anchor.scope_note": "Anchoring applies to all points on the curve.",
@@ -238,7 +226,6 @@
   "anchor.err_no_visit": "Camera does not pass any point on this curve; cannot anchor to timeline.",
   "anchor.already_timeline": "This curve is already anchored to Timeline.",
   "anchor.already_camera": "This curve is already anchored to Camera.",
-
   "status.brio_disconnected": "Brio Disconnected",
   "status.brio_vivacity": "Brio Vivacity ({0}fps)",
   "status.brio_anim": "Anim Scrubber ({0}fps)",
@@ -247,7 +234,7 @@
   "status.summary": "{0} track(s) · {1} node(s) · {2} frames",
   "status.ready_hint": "Ready · Position your camera in GPose and click \"+ Key\"",
   "status.no_gpose_target": "No GPose Target",
-  "status.no_gpose_target_tip": "No GPose target selected. Nodes and curves use world space and remain editable; select a target before exporting .xcp or syncing XAT.",
+  "status.no_gpose_target_tip": "No GPose target selected. World-space and named-actor tracks remain editable; select a target for 'Current GPose Target' space, .xcp export, or XAT sync.",
   "status.vivacity_fps_synced": "Synced to Vivacity timeline {0} fps; camera timing converted by seconds.",
   "status.vivacity_fps_sync_paused": "{0} Auto FPS sync paused.",
   "status.anim_changed_retry": "Target or animation just changed; please retry on the next frame.",
@@ -297,7 +284,6 @@
   "status.export_cut_note": ", {0} hard cut(s) (.xcp has ~1 frame transition per cut)",
   "status.export_ok": "Exported {0} frames (30fps){1} → {2}",
   "status.export_failed": "Export failed: {0}",
-
   "brio.source.vivacity": "Vivacity Timeline",
   "brio.source.animation": "Anim Scrubber",
   "brio.source.vivacity_tip": "Brio Vivacity timeline with two-way FPS and length sync.",
@@ -378,7 +364,6 @@
   "brio.bake.pitch_note": "; pitch exceeded ±86°, enabled Brio's Delimit Angle for this camera",
   "brio.bake.done": "Baked {0} keys to \"{1}\" (F{2}–F{3} @ {4}fps, {5} cut(s)){6}",
   "brio.bake.undone": "Undid bake on \"{0}\"",
-
   "xcp.import_modal.title": "Import .xcp Preview",
   "xcp.dialog.import": "Import XCP",
   "xcp.dialog.export": "Export XAT Camera",
@@ -457,6 +442,12 @@
   "space.overall_pos_world_project_tip": "Overall center of all cameras in the project (world coordinates). Drag to translate every track and curve rigidly.",
   "space.overall_pos_actor_track_tip": "Overall center of all cameras on the active track (local offset from the bound actor). Drag to adjust overall position; (0, 0, 0) centers on the actor.",
   "space.overall_pos_actor_project_tip": "Overall center of all cameras in the project (local offset from the bound actor). Drag to adjust overall position; (0, 0, 0) centers on the actor.",
+  "space.overall_rot": "Overall Rot (°)",
+  "space.overall_rot_empty_tip": "No camera nodes or curves in the current scope to rotate.",
+  "space.overall_rot_world_track_tip": "Rotate the active track and its exclusive curve rigidly around its overall center (world Yaw / Pitch / Roll in degrees). Drag to preview; resets to 0 on release.",
+  "space.overall_rot_world_project_tip": "Rotate every track and curve in the project rigidly around the overall center (world Yaw / Pitch / Roll in degrees). Drag to preview; resets to 0 on release.",
+  "space.overall_rot_actor_track_tip": "Rotate the active track and its exclusive curve rigidly around its overall center (bound-actor local Yaw / Pitch / Roll in degrees). Drag to preview; resets to 0 on release.",
+  "space.overall_rot_actor_project_tip": "Rotate every track and curve in the project rigidly around the overall center (bound-actor local Yaw / Pitch / Roll in degrees). Drag to preview; resets to 0 on release.",
   "space.center_now": "Center on Actor",
   "space.center_now_track_tip": "Shift the active track's overall camera center to the bound actor's position (undoable).",
   "space.center_now_project_tip": "Shift the entire project's overall camera center to the bound actor's position (undoable).",
@@ -497,7 +488,7 @@
   "xcp.import.fit_btn": "Reconstruct Preview with Base",
   "xcp.import.fit_btn_tip": "Fit editable camera keyframes and channel curves using the current GPose target as origin.",
   "xcp.import.ready": "Timeline Ready",
-  "xcp.import.world_note": "Restored in original world coordinates; bone constraints will re-bind automatically in the current scene.",
+  "xcp.import.world_note": "Restored in original world or bound-actor coordinates; bone constraints will re-bind automatically in the current scene.",
   "xcp.import.apply_btn": "Replace Current Timeline (Undoable)",
   "xcp.import.apply_btn_tip": "Replace the current project with the imported result; undo restores the previous timeline.",
   "xcp.fit.options": "Reconstruction Tolerance & Cut Candidates",
@@ -512,7 +503,6 @@
   "xcp.import.applied": "Imported {0} ({1} fps, {2} frames).",
   "xcp.import.vivacity_len_synced": "Vivacity timeline length synced to {0} frames.",
   "xcp.import.unresolved_constraints": "Re-select actor or bone in Constraints: {0}",
-
   "settings.tab.general": "General & Display",
   "settings.tab.mini_timeline": "Mini Timeline",
   "settings.tab.shortcuts": "Shortcuts",
@@ -559,10 +549,9 @@
   "settings.overlay.show_labels": "Index & Frame Labels",
   "settings.overlay.frustum_size": "Frustum Size",
   "settings.range.title": "Movement Limit",
-  "settings.range.tip": "Maximum distance of camera nodes from the current GPose target ({0}–{1} m, default {2} m); unlimited when no target is selected.\nNodes and curves are stored in world space and converted relative to target only on .xcp export / XAT sync.\nApplies to gizmo, position inputs, and live preview; existing nodes are not moved automatically.",
+  "settings.range.tip": "Maximum distance of camera nodes from their reference origin ({0}–{1} m, default {2} m): current GPose target in World space (unlimited if none), or the bound actor in Actor space.\nNodes and curves are stored in their reference coordinate space (World or Bound Actor) and converted relative to target on .xcp export / XAT sync.\nApplies to gizmo, position inputs, and live preview; existing nodes are not moved automatically.",
   "settings.range.radius": "Move Radius (m)",
   "settings.range.reset_tip": "Restore default range ({0} m).",
-
   "shortcut.hint": "Use the dropdowns to change bindings; changes apply immediately and auto-save.",
   "shortcut.reset_tip": "Reset all keyboard shortcuts and mouse modifiers to defaults.",
   "shortcut.col.action": "Action",
@@ -582,7 +571,6 @@
   "shortcut.act.zoom_x": "Wheel Zoom Horizontal",
   "shortcut.act.zoom_y": "Wheel Zoom Vertical / Lane Height",
   "shortcut.act.scroll_y": "Wheel Scroll Vertical",
-
   "curve.tilt_fmt": "Tilt %.1f°",
   "curve.tilt_label": "Tilt (°)",
   "curve.tilt_tip": "Roll along the curve; active only when Follow Curve is enabled in Constraints.",
@@ -617,7 +605,7 @@
   "curve.axis_on_tip": "Path Gizmo: On (click to hide control points & Bezier handles)",
   "curve.axis_off_tip": "Path Gizmo: Off (click to show control points & Bezier handles in-game)",
   "curve.axis_panel_tip": "Displays control points, Bezier handles, and object pivot in the game viewport.\nPoints of a curve followed by the active track are always directly clickable.",
-  "curve.panel_help": "Curves and camera nodes use world coordinates.\nLike Blender: Object Mode moves/rotates/scales the whole curve; Edit Mode edits control points and Bezier handles.",
+  "curve.panel_help": "Curves and camera nodes are stored in their reference coordinate space (World or Bound Actor), switchable in the sidebar Reference Space card.\nLike Blender: Object Mode moves/rotates/scales the whole curve; Edit Mode edits control points and Bezier handles.",
   "curve.node_path_item": "\"{0}\" Node Path",
   "curve.node_path_overridden": "\"{0}\" Node Path (Overridden)",
   "curve.node_path_tip": "Default Bezier trajectory automatically generated from camera nodes.",
@@ -679,7 +667,6 @@
   "curve.summary.empty": "Empty",
   "curve.summary.part": "{0} {1}pts",
   "curve.summary.part_cyclic": "{0} Loop {1}pts",
-
   "constraint.summary_title": "Constraints",
   "constraint.summary_title_count": "Constraints ({0})",
   "constraint.win_close_tip": "Close Constraints editor window",
@@ -767,7 +754,6 @@
   "constraint.rec.btn_all": "Bake All Trajectories",
   "constraint.rec.btn_all_tip": "Play from F{0} to F{1} and record all enabled constraints' bone trajectories for .xcp / XAT / bake.",
   "constraint.rec.footer_hint": "Track range F{0}–F{1} · Bake before exporting if the bone moves with animation",
-
   "graph.no_keys_hint": "No camera keyframes on this track yet. Add keys in the Timeline tab first.",
   "graph.status_anchors_synced": "Speed curve applied; curve point timeline positions synced to pass frames.",
   "graph.mode.channel": "Channel Curves",
@@ -858,7 +844,7 @@
   "graph.sg_fit_sel_tip": "Zoom view to focus on selected keys.",
   "graph.sg_normalize": "Normalize",
   "graph.sg_normalize_tip": "Normalize visible channels with different units to [-1, 1] for comparison.",
-  "graph.sg_help_base": "X-axis is frame. Path Progress is normalized length (0–1), Position Offsets are world meters, Rotation and FoV are degrees.\n",
+  "graph.sg_help_base": "X-axis is frame. Path Progress is normalized length (0–1), Position Offsets are meters in the track's reference space (World or Bound Actor), Rotation and FoV are degrees.\n",
   "graph.sg_help_follow": "Track follows a curve: drag Path Progress vertically to reposition nodes along the curve, and adjust handles for speed.",
   "graph.sg_help_nodepath": "Shape the node path in the game viewport; Path Progress values come from node positions, while handles adjust speed.",
   "graph.sg_selected_count": "{0} selected",
@@ -881,7 +867,6 @@
   "graph.sg_move_ok": "Keyframe(s) edited.",
   "graph.sg_fit_sel_none": "No visible selected keys to frame.",
   "graph.sg_locked": "Channel curves are locked; switch editor mode first.",
-
   "overlay.cut_label": "CUT F{0}",
   "overlay.jump_before": "Before Jump",
   "overlay.jump_after": "After Jump",
@@ -890,7 +875,6 @@
   "overlay.tooltip_pick_handle": "Click to select handle",
   "overlay.tooltip_pick_follow_point": "{0} · P{1} ({2})\nClick to select curve point",
   "overlay.tooltip_pick_camera": "Click to select camera node",
-
   "capture.anim.no_actor": "Bound actor not found (no GPose target or actor is no longer in the scene)",
   "capture.anim.no_model": "Target has no model",
   "capture.anim.not_char": "Target is not a character",
@@ -916,7 +900,6 @@
   "capture.cam.no_manager": "CameraManager unavailable",
   "capture.cam.no_active": "No active camera",
   "capture.cam.invalid_view": "Invalid view matrix: {0}",
-
   "core.default_track_name": "Camera {0}",
   "core.fps_collision": "Frames {1} on track \"{0}\" all map to frame {2} after FPS conversion.",
   "core.timeline_anchor_notice": "Anchors preserve fractional frames. Editing speed curves updates curve point pass frames; dragging curve points retimes anchors. Switching anchor mode or editing time changes speed and may shift some camera positions (undoable).",

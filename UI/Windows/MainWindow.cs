@@ -667,6 +667,12 @@ public sealed partial class MainWindow : Window, IDisposable
     private bool _spaceScopeProject;
     private bool _spacePreserveWorld;
     private bool _spaceCenterOnActor;
+    private Vector3 _overallRotDrag;
+    private CamTimeline.EditBaseline? _overallRotBaseline;
+    private Vector3 _overallRotPivot;
+    private bool _overallRotInWorld;
+    private bool _overallRotScopeProject;
+    private bool _overallRotSnapshotted;
 
     public void DrawOverlay()
     {
@@ -1044,15 +1050,17 @@ public sealed partial class MainWindow : Window, IDisposable
             }
         }
 
-        // ---- Overall position offset for the selected scope (Current Track / Whole Project) ----
+        // ---- Overall position & rotation offset for the selected scope (Current Track / Whole Project) ----
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
 
         bool hasCenter = Nodes.TryGetScopeCenter(_spaceScopeProject, out var scopeCenter, out bool isWorldDisplay, out bool missingActor);
         string posLbl = I18n.T("space.overall_pos");
-        float posFieldW = MathF.Max(100f * s, availW - ImGui.CalcTextSize(posLbl).X - 14f * s);
-        ImGui.SetNextItemWidth(posFieldW);
+        string rotLbl = I18n.T("space.overall_rot");
+        float overallLblW = MathF.Max(ImGui.CalcTextSize(posLbl).X, ImGui.CalcTextSize(rotLbl).X);
+        float overallFieldW = MathF.Max(100f * s, availW - overallLblW - 14f * s);
+        ImGui.SetNextItemWidth(overallFieldW);
         ImGui.BeginDisabled(!hasCenter || (isWorldDisplay && missingActor));
         var editedCenter = scopeCenter;
         bool moved = ImGui.DragFloat3($"{posLbl}##sp_overall_pos", ref editedCenter, 0.01f);
@@ -1064,6 +1072,41 @@ public sealed partial class MainWindow : Window, IDisposable
             : isWorldDisplay
                 ? I18n.T(_spaceScopeProject ? "space.overall_pos_world_project_tip" : "space.overall_pos_world_track_tip")
                 : I18n.T(_spaceScopeProject ? "space.overall_pos_actor_project_tip" : "space.overall_pos_actor_track_tip"));
+
+        ImGui.SetNextItemWidth(overallFieldW);
+        ImGui.BeginDisabled(!hasCenter || (isWorldDisplay && missingActor));
+        bool rotated = ImGui.DragFloat3($"{rotLbl}##sp_overall_rot", ref _overallRotDrag, 0.25f, float.MinValue, float.MaxValue, "%.1f");
+        if(ImGui.IsItemActivated())
+        {
+            _overallRotDrag = Vector3.Zero;
+            _overallRotBaseline = _tl.CaptureEditBaseline();
+            _overallRotPivot = scopeCenter;
+            _overallRotInWorld = isWorldDisplay;
+            _overallRotScopeProject = _spaceScopeProject;
+            _overallRotSnapshotted = false;
+        }
+        if(rotated && _overallRotBaseline != null)
+        {
+            if(!_overallRotSnapshotted) { _tl.Snapshot(); _overallRotSnapshotted = true; }
+            _tl.RestoreEditBaseline(_overallRotBaseline);
+            var q = EulerDegToQuat(_overallRotDrag);
+            if(MathF.Abs(Quaternion.Dot(q, Quaternion.Identity)) < 1f - 1e-7f)
+                Nodes.RotateScope(_overallRotScopeProject, _overallRotPivot, q, inWorld: _overallRotInWorld, snapshot: false);
+            else if(Selected is { } sel)
+                Nodes.RefreshNodePose(sel);
+        }
+        if(ImGui.IsItemDeactivated() || (!ImGui.IsItemActive() && _overallRotBaseline != null))
+        {
+            _overallRotBaseline = null;
+            _overallRotDrag = Vector3.Zero;
+            _overallRotSnapshotted = false;
+        }
+        ImGui.EndDisabled();
+        UiWidgets.Tooltip(!hasCenter
+            ? I18n.T("space.overall_rot_empty_tip")
+            : isWorldDisplay
+                ? I18n.T(_spaceScopeProject ? "space.overall_rot_world_project_tip" : "space.overall_rot_world_track_tip")
+                : I18n.T(_spaceScopeProject ? "space.overall_rot_actor_project_tip" : "space.overall_rot_actor_track_tip"));
 
         bool canCenterActor = _spaceScopeProject
             ? _tl.Tracks.Any(t => t.Space.IsActor) || _tl.Curves.Any(c => c.Space.IsActor)

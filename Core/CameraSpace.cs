@@ -162,6 +162,33 @@ public static class SpaceTransform
         TransformTrack(track, fps, new SpaceBasis(delta, Quaternion.Identity), SpaceBasis.Identity);
     }
 
+    private static bool TryNormalizeDeltaRotation(Quaternion deltaRot, out Quaternion q)
+    {
+        q = Quaternion.Identity;
+        if(!float.IsFinite(deltaRot.X) || !float.IsFinite(deltaRot.Y) ||
+            !float.IsFinite(deltaRot.Z) || !float.IsFinite(deltaRot.W))
+            return false;
+        if(deltaRot.LengthSquared() < 1e-12f) return false;
+        q = Quaternion.Normalize(deltaRot);
+        if(q.W < 0f) q = -q;
+        return MathF.Abs(q.W) < 1f - 1e-7f;
+    }
+
+    private static SpaceBasis RotateBasis(Vector3 pivot, Quaternion q)
+        => new(pivot - Vector3.Transform(pivot, q), q);
+
+    public static void RotateCurve(CurveObject curve, Vector3 pivot, Quaternion deltaRot)
+    {
+        if(!XcpMath.IsFinite(pivot) || !TryNormalizeDeltaRotation(deltaRot, out var q)) return;
+        TransformCurve(curve, RotateBasis(pivot, q), SpaceBasis.Identity);
+    }
+
+    public static void RotateTrack(CamTrack track, int fps, Vector3 pivot, Quaternion deltaRot)
+    {
+        if(!XcpMath.IsFinite(pivot) || !TryNormalizeDeltaRotation(deltaRot, out var q)) return;
+        TransformTrack(track, fps, RotateBasis(pivot, q), SpaceBasis.Identity);
+    }
+
     public static Vector3 CurveCenter(CurveObject curve)
     {
         var points = curve.Splines.SelectMany(s => s.Points).ToList();
@@ -197,6 +224,35 @@ public static class SpaceTransform
             for(int i = 0; i < positions.Count; i++)
             {
                 var next = positions[i] + step;
+                var clamped = actorSpace ? NodeRange.Clamp(next) : NodeRange.ClampWorld(next);
+                if(Vector3.DistanceSquared(clamped, next) > 1e-8f) return false;
+            }
+            return true;
+        }
+        if(Fits(1f)) return 1f;
+        if(!Fits(0f)) return 0f;
+        float lo = 0f, hi = 1f;
+        for(int i = 0; i < 24; i++)
+        {
+            float mid = (lo + hi) * 0.5f;
+            if(Fits(mid)) lo = mid; else hi = mid;
+        }
+        return lo;
+    }
+
+    /// <summary>
+    /// Computes the maximum fraction in [0, 1] of <paramref name="deltaRot"/> around <paramref name="pivot"/>
+    /// that keeps every position inside <see cref="NodeRange"/>, preserving rigid-body relative geometry.
+    /// </summary>
+    public static float RigidRotationScale(IReadOnlyList<Vector3> positions, Vector3 pivot, Quaternion deltaRot, bool actorSpace)
+    {
+        if(positions.Count == 0 || !XcpMath.IsFinite(pivot) || !TryNormalizeDeltaRotation(deltaRot, out var q)) return 1f;
+        bool Fits(float t)
+        {
+            var qt = Quaternion.Normalize(Quaternion.Slerp(Quaternion.Identity, q, t));
+            for(int i = 0; i < positions.Count; i++)
+            {
+                var next = pivot + Vector3.Transform(positions[i] - pivot, qt);
                 var clamped = actorSpace ? NodeRange.Clamp(next) : NodeRange.ClampWorld(next);
                 if(Vector3.DistanceSquared(clamped, next) > 1e-8f) return false;
             }

@@ -13,7 +13,7 @@
   <a href="README.ko.md"><img alt="한국어" src="https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-lightgrey?style=flat-square"></a>
 </p>
 
-> **現在のバージョン：0.1.0.5**。継続的に開発中のため、不具合報告やご要望は [GitHub Issues](https://github.com/MWangLF/XcpCam/issues) までお寄せください。
+> **現在のバージョン：0.1.0.6**。継続的に開発中のため、不具合報告やご要望は [GitHub Issues](https://github.com/MWangLF/XcpCam/issues) までお寄せください。
 
 **XcpCam** は、FFXIV のグループポーズ（GPose）内でカメラワークを直感的に作成・編集できる Dalamud プラグインです。ゲーム画面上にカメラノード、Blender 風の 3D カーブ、ボーン追従コンストレイントを配置し、フレーム単位のマルチトラックタイムラインとグラフエディタで自在に調整できます。XAT / Brio 互換の `.xcp` 書き出しはもちろん、**Brio** の Vivacity タイムラインやアニメーションとのリアルタイム連携にも対応しています。
 

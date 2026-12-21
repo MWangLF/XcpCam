@@ -415,6 +415,154 @@ internal sealed class CameraNodeEditor(CamTimeline _tl, CameraComposition compos
         return true;
     }
 
+    private static Quaternion BasisWorldToLocalRotation(SpaceBasis basis, Quaternion worldDeltaRot)
+    {
+        var q = Quaternion.Normalize(worldDeltaRot);
+        if(basis.IsIdentity) return q;
+        var r = Quaternion.Normalize(basis.Rot);
+        return Quaternion.Normalize(Quaternion.Inverse(r) * q * r);
+    }
+
+    private static Quaternion BasisLocalToWorldRotation(SpaceBasis basis, Quaternion localDeltaRot)
+    {
+        var q = Quaternion.Normalize(localDeltaRot);
+        if(basis.IsIdentity) return q;
+        var r = Quaternion.Normalize(basis.Rot);
+        return Quaternion.Normalize(r * q * Quaternion.Inverse(r));
+    }
+
+    /// <summary>Rigidly rotates all cameras and associated curves in the active track or entire project around their overall center.</summary>
+    public bool RotateScope(bool wholeProject, Quaternion deltaRot, bool snapshot = true)
+    {
+        if(!TryGetScopeCenter(wholeProject, out var pivot, out bool inWorld, out bool missingActor)) return false;
+        if(inWorld && missingActor) return false;
+        return RotateScope(wholeProject, pivot, deltaRot, inWorld, snapshot);
+    }
+
+    /// <summary>Rigidly rotates all cameras and associated curves in the active track or entire project around <paramref name="pivot"/>.</summary>
+    public bool RotateScope(bool wholeProject, Vector3 pivot, Quaternion deltaRot, bool inWorld, bool snapshot = true)
+    {
+        if(!XcpMath.IsFinite(pivot) ||
+            !float.IsFinite(deltaRot.X) || !float.IsFinite(deltaRot.Y) ||
+            !float.IsFinite(deltaRot.Z) || !float.IsFinite(deltaRot.W) ||
+            deltaRot.LengthSquared() < 1e-12f)
+            return false;
+
+        var q = Quaternion.Normalize(deltaRot);
+        if(q.W < 0f) q = -q;
+        if(MathF.Abs(q.W) > 1f - 1e-7f) return false;
+
+        if(!wholeProject)
+        {
+            var track = _tl.ActiveTrack;
+            var linked = ExclusiveFollowCurve(track, out bool sharedCurve);
+            bool hasNodes = track.Keys.Count > 0;
+            if(!hasNodes && linked == null) return false;
+
+            Vector3 localPivot = pivot;
+            Quaternion localRot = q;
+            if(inWorld && track.Space.IsActor)
+            {
+                if(!TryBasis(track, out var basis))
+                {
+                    setStatus(I18n.T("space.err_missing_actor", CameraComposition.SpaceLabel(track.Space)), true);
+                    return false;
+                }
+                localPivot = basis.ToLocalPoint(pivot);
+                localRot = BasisWorldToLocalRotation(basis, q);
+            }
+
+            float scale = hasNodes ? SpaceTransform.RigidRotationScale(TrackNodePositions(track), localPivot, localRot, track.Space.IsActor) : 1f;
+            if(scale < 1f) setStatus(I18n.T("status.group_limited", $"{NodeRange.MaxRange:0}"), true);
+            if(scale <= 1e-6f) return false;
+            var appliedRot = scale >= 1f ? localRot : Quaternion.Normalize(Quaternion.Slerp(Quaternion.Identity, localRot, scale));
+
+            (Vector3 pivot, Quaternion rot)? curveMove = null;
+            if(linked != null)
+            {
+                if(linked.Space.SameSpace(track.Space))
+                {
+                    curveMove = (localPivot, appliedRot);
+                }
+                else if(TryBasis(track, out var tb) && _spaces.Resolve(linked.Space) is { } cb)
+                {
+                    var worldPivot = tb.ToWorldPoint(localPivot);
+                    var worldRot = BasisLocalToWorldRotation(tb, appliedRot);
+                    curveMove = (cb.ToLocalPoint(worldPivot), BasisWorldToLocalRotation(cb, worldRot));
+                }
+            }
+
+            if(snapshot) _tl.Snapshot();
+            if(hasNodes) SpaceTransform.RotateTrack(track, _tl.Fps, localPivot, appliedRot);
+            if(linked != null && curveMove is { } cm) SpaceTransform.RotateCurve(linked, cm.pivot, cm.rot);
+            if(Selected is { } sel && _tl.TrackOf(sel) == track) RefreshNodePose(sel);
+            _tl.Touch();
+            if(sharedCurve && scale >= 1f) setStatus(I18n.T("space.status_shared_curve_kept"), false);
+            return true;
+        }
+
+        // Whole project rotation: compute per-track / per-curve local pivots & rotations and apply one unified rigid scale factor.
+        var trackMoves = new List<(CamTrack track, Vector3 localPivot, Quaternion localRot)>(_tl.Tracks.Count);
+        var curveMoves = new List<(CurveObject curve, Vector3 localPivot, Quaternion localRot)>(_tl.Curves.Count);
+        float minScale = 1f;
+
+        foreach(var track in _tl.Tracks)
+        {
+            if(track.Keys.Count == 0) continue;
+            Vector3 localPivot = pivot;
+            Quaternion localRot = q;
+            if(inWorld && track.Space.IsActor)
+            {
+                if(!TryBasis(track, out var basis))
+                {
+                    setStatus(I18n.T("space.err_missing_actor", CameraComposition.SpaceLabel(track.Space)), true);
+                    return false;
+                }
+                localPivot = basis.ToLocalPoint(pivot);
+                localRot = BasisWorldToLocalRotation(basis, q);
+            }
+            var positions = TrackNodePositions(track);
+            minScale = MathF.Min(minScale, SpaceTransform.RigidRotationScale(positions, localPivot, localRot, track.Space.IsActor));
+            trackMoves.Add((track, localPivot, localRot));
+        }
+
+        foreach(var curve in _tl.Curves)
+        {
+            Vector3 localPivot = pivot;
+            Quaternion localRot = q;
+            if(inWorld && curve.Space.IsActor)
+            {
+                if(_spaces.Resolve(curve.Space) is not { } basis)
+                {
+                    setStatus(I18n.T("space.err_missing_actor", CameraComposition.SpaceLabel(curve.Space)), true);
+                    return false;
+                }
+                localPivot = basis.ToLocalPoint(pivot);
+                localRot = BasisWorldToLocalRotation(basis, q);
+            }
+            curveMoves.Add((curve, localPivot, localRot));
+        }
+
+        if(trackMoves.Count == 0 && curveMoves.Count == 0) return false;
+        if(minScale < 1f) setStatus(I18n.T("status.group_limited", $"{NodeRange.MaxRange:0}"), true);
+        if(minScale <= 1e-6f) return false;
+
+        if(snapshot) _tl.Snapshot();
+        foreach(var (curve, localPivot, localRot) in curveMoves)
+        {
+            var applied = minScale >= 1f ? localRot : Quaternion.Normalize(Quaternion.Slerp(Quaternion.Identity, localRot, minScale));
+            SpaceTransform.RotateCurve(curve, localPivot, applied);
+        }
+        foreach(var (track, localPivot, localRot) in trackMoves)
+        {
+            var applied = minScale >= 1f ? localRot : Quaternion.Normalize(Quaternion.Slerp(Quaternion.Identity, localRot, minScale));
+            SpaceTransform.RotateTrack(track, _tl.Fps, localPivot, applied);
+        }
+        if(Selected is { } selected) RefreshNodePose(selected);
+        _tl.Touch();
+        return true;
+    }
+
     /// <summary>Offsets the overall camera center of the active track or entire project to its bound actor's origin.</summary>
     public bool CenterScopeOnActor(bool wholeProject)
     {

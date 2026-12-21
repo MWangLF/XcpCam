@@ -31,15 +31,12 @@
   "common.duplicate": "複製",
   "common.undo": "元に戻す",
   "common.redo": "やり直す",
-
   "plugin.command_help": "XcpCam を開く：タイムライン上にカメラノードを配置し、滑らかなカメラワークを作成して .xcp 出力 / Brio Vivacity と連動",
-
   "window.settings": "XcpCam 設定",
   "window.viewport_toolbar": "XcpCam ツール",
   "window.path": "XcpCam - パス",
   "window.constraints": "XcpCam - コンストレイント",
   "window.brio": "XcpCam - Brio 連動",
-
   "topbar.file": "ファイル",
   "topbar.file_tip": ".xcp の読み込み / 書き出しとプロジェクト埋め込み設定",
   "topbar.tab_timeline": "タイムライン",
@@ -56,13 +53,11 @@
   "topbar.sidebar_collapse_tip": "右側のインスペクター欄 (N-Panel) を折りたたむ",
   "topbar.sidebar_expand_tip": "右側のインスペクター欄 (N-Panel) を展開",
   "topbar.not_gpose_warn": "現在グループポーズ中ではありません。カメラ取得とライブビューポート機能は利用できません。",
-
   "preview.need_brio": "Brio との接続が必要です。",
   "preview.need_node": "カメラノードが1つ以上必要です。",
   "preview.tip": "Brio のフリーカメラを再生ヘッドの位置に移動し、このフレームの映像をリアルタイムに確認します。\n一時停止中は自由に視点や FoV を調整でき、再生やシーク時は自動でカメラワークに同期します。",
   "preview.need_free_cam": "先に Brio でフリーカメラ（Free）へ切り替えてください。",
   "preview.need_free_cam_live": "ライブプレビューには Brio の現在のカメラがフリーカメラ（Free）である必要があります。",
-
   "transport.play_anim_tip": "対象キャラのアニメーションを再生 / 一時停止",
   "transport.play_vivacity_tip": "Brio Vivacity タイムラインを再生 / 一時停止",
   "transport.first_tip": "先頭フレーム (F0) へ移動",
@@ -72,7 +67,6 @@
   "transport.last_tip": "最終フレーム (F{0}) へ移動",
   "transport.loop_on_tip": "ループ再生：オン",
   "transport.loop_off_tip": "ループ再生：オフ",
-
   "mini.track_tip": "アクティブトラックを切り替え（修飾キー＋ホイールでスクロールや高さ変更）",
   "mini.frame_input_tip": "現在フレーム（数値入力でジャンプ）",
   "mini.overlay_on_tip": "オーバーレイ：オン（クリックでパスと視錐台を非表示）",
@@ -80,7 +74,6 @@
   "mini.fit_all_tip": "タイムライン全体を表示",
   "mini.expand_main_tip": "XcpCam メインウィンドウを展開",
   "mini.settings_tip": "ミニタイムラインの位置とサイズ設定",
-
   "toolbar.overlay_on_tip": "オーバーレイ：オン（クリックでパスと視錐台を非表示）",
   "toolbar.overlay_off_tip": "オーバーレイ：オフ（クリックでパスと視錐台を表示）",
   "toolbar.gizmo_on_tip": "ギズモ：オン（クリックでオフ）",
@@ -109,7 +102,6 @@
   "toolbar.ctx.camera_group": "カメラ群 ({0})",
   "toolbar.ctx.camera_node": "カメラ {0} · F{1}",
   "toolbar.ctx.quick_actions": "クイック操作",
-
   "sidebar.gizmo_title": "ビューポート＆ギズモ",
   "sidebar.gizmo_overlay_on": "オーバーレイ：オン（パス＆視錐台）",
   "sidebar.gizmo_overlay_off": "オーバーレイ：オフ",
@@ -120,7 +112,6 @@
   "sidebar.gizmo_target_curve": "· カーブ",
   "sidebar.gizmo_target_camera": "· カメラ",
   "sidebar.gizmo_target_tip": "ギズモは最後に選択した対象（カメラノード、またはカーブの制御点／ハンドル／オブジェクト）に自動で切り替わります。",
-
   "ctx.curve_points": "カーブ制御点",
   "ctx.curve_handle": "カーブハンドル",
   "ctx.curve_selection": "カーブ選択",
@@ -130,7 +121,6 @@
   "ctx.jump_to_frame": "F{0} へ移動",
   "ctx.hard_cut": "ハードカット",
   "ctx.delete_selected": "選択項目を削除 ({0})",
-
   "timeline.btn_insert": "キー追加",
   "timeline.btn_insert_tip": "現在の再生ヘッド位置にカメラノードを追加します（同フレームに既存ノードがある場合は上書き）。",
   "timeline.btn_append": "末尾追加",
@@ -176,7 +166,6 @@
   "timeline.track_solo_tip": "ソロ：ソロトラックのみ出力",
   "timeline.track_del_last_tip": "最低1つのトラックが必要です",
   "timeline.track_del_tip": "トラックを削除（元に戻せます）",
-
   "inspector.title": "ノード属性",
   "inspector.empty_no_nodes": "カメラノードがありません。\nGPose で構図を決めて「+ キー追加」を押してください。",
   "inspector.empty_hint": "タイムラインまたはビューポートでカメラノードやカーブ制御点を選択すると属性を編集できます。",
@@ -226,7 +215,6 @@
   "inspector.cps_unvisited_suffix": "（未通過 {0} 点）",
   "inspector.cps_unfollowed": "このパスはカメラトラックに追従されていません。",
   "inspector.cps_delete_tip": "選択中の制御点を削除",
-
   "anchor.camera": "カメラ基準",
   "anchor.timeline": "タイムライン固定",
   "anchor.scope_note": "固定設定はカーブ全体の全制御点に適用されます。",
@@ -238,7 +226,6 @@
   "anchor.err_no_visit": "カメラがこのカーブのどの制御点も通過しないため、タイムライン固定できません。",
   "anchor.already_timeline": "このカーブはすでにタイムライン固定です。",
   "anchor.already_camera": "このカーブはすでにカメラ基準です。",
-
   "status.brio_disconnected": "Brio 未接続",
   "status.brio_vivacity": "Brio Vivacity ({0}fps)",
   "status.brio_anim": "アニメバー ({0}fps)",
@@ -247,7 +234,7 @@
   "status.summary": "{0} トラック · {1} カメラ · 計 {2} F",
   "status.ready_hint": "準備完了 · GPose で構図を決めて「+ キー追加」",
   "status.no_gpose_target": "GPose ターゲットなし",
-  "status.no_gpose_target_tip": "GPose ターゲットが未選択です。ワールド座標で編集は続けられますが、.xcp 出力や XAT 連動にはターゲット選択が必要です。",
+  "status.no_gpose_target_tip": "GPose ターゲットが未選択です。ワールド座標やキャラ指定済みトラックは引き続き編集できますが、「現在の GPose ターゲット」基準・.xcp 出力・XAT 連動にはターゲット選択が必要です。",
   "status.vivacity_fps_synced": "Vivacity タイムライン ({0} fps) に同期しました。カメラ時間は秒基準で換算されます。",
   "status.vivacity_fps_sync_paused": "{0} 自動 FPS 同期を一時停止しました。",
   "status.anim_changed_retry": "ターゲットまたはアニメーションが切り替わった直後です。1フレーム待って再試行してください。",
@@ -297,7 +284,6 @@
   "status.export_cut_note": "、ハードカット {0} 箇所（.xcp ではカット毎に約1フレーム補間されます）",
   "status.export_ok": "{0} フレーム (30fps) を書き出しました{1} → {2}",
   "status.export_failed": "書き出し失敗：{0}",
-
   "brio.source.vivacity": "Vivacity タイムライン",
   "brio.source.animation": "アニメーションバー",
   "brio.source.vivacity_tip": "Brio Vivacity タイムライン。FPS と総フレーム数の双方向同期に対応します。",
@@ -378,7 +364,6 @@
   "brio.bake.pitch_note": "；ピッチ角が ±86° を超えたため Brio の角度制限解除を有効にしました",
   "brio.bake.done": "「{1}」に {0} キーをベイクしました（F{2}–F{3} @ {4}fps、カット {5} 箇所）{6}",
   "brio.bake.undone": "「{0}」へのベイクを取り消しました",
-
   "xcp.import_modal.title": ".xcp 読み込みプレビュー",
   "xcp.dialog.import": "XCP を読み込む",
   "xcp.dialog.export": "XAT カメラを書き出す",
@@ -457,6 +442,12 @@
   "space.overall_pos_world_project_tip": "プロジェクト内カメラ全体の中心（ワールド座標）。ドラッグで全トラックとパスを形状維持のまま平行移動します。",
   "space.overall_pos_actor_track_tip": "現在のトラック内カメラ全体の中心（固定キャラ基準の相対オフセット）。ドラッグで全体位置を調整でき、(0, 0, 0) でキャラ中心に一致します。",
   "space.overall_pos_actor_project_tip": "プロジェクト内カメラ全体の中心（固定キャラ基準の相対オフセット）。ドラッグで全体位置を調整でき、(0, 0, 0) でキャラ中心に一致します。",
+  "space.overall_rot": "全体回転 (°)",
+  "space.overall_rot_empty_tip": "対象範囲に回転できるカメラノードやパス曲線がありません。",
+  "space.overall_rot_world_track_tip": "現在のトラック全体の中心を軸に（ワールド座標：ヨー / ピッチ / ロール、度）トラックと専用パスを一括回転します。ドラッグでプレビュー、離すと 0 に戻ります。",
+  "space.overall_rot_world_project_tip": "プロジェクト全体の中心を軸に（ワールド座標：ヨー / ピッチ / ロール、度）全トラックとパスを一括回転します。ドラッグでプレビュー、離すと 0 に戻ります。",
+  "space.overall_rot_actor_track_tip": "現在のトラック全体の中心を軸に（固定キャラのローカル座標：ヨー / ピッチ / ロール、度）トラックと専用パスを一括回転します。ドラッグでプレビュー、離すと 0 に戻ります。",
+  "space.overall_rot_actor_project_tip": "プロジェクト全体の中心を軸に（固定キャラのローカル座標：ヨー / ピッチ / ロール、度）全トラックとパスを一括回転します。ドラッグでプレビュー、離すと 0 に戻ります。",
   "space.center_now": "キャラ位置へ中央合わせ",
   "space.center_now_track_tip": "現在のトラックのカメラ全体中心を固定キャラの位置へ移動します（元に戻せます）。",
   "space.center_now_project_tip": "プロジェクト全体のカメラ中心を固定キャラの位置へ移動します（元に戻せます）。",
@@ -497,7 +488,7 @@
   "xcp.import.fit_btn": "この基準でプレビューを再構成",
   "xcp.import.fit_btn_tip": "現在の GPose ターゲットを原点として編集可能なカメラキーとチャンネルカーブをフィッティングします。",
   "xcp.import.ready": "タイムライン準備完了",
-  "xcp.import.world_note": "制作時のワールド座標で復元されます。ボーンコンストレイントは現在のシーンで自動再バインドされます。",
+  "xcp.import.world_note": "制作時のワールド・固定キャラ座標で復元されます。ボーンコンストレイントは現在のシーンで自動再バインドされます。",
   "xcp.import.apply_btn": "現在のタイムラインを置き換える（元に戻せます）",
   "xcp.import.apply_btn_tip": "読み込み結果で現在のプロジェクトを置き換えます。「元に戻す」で復元可能です。",
   "xcp.fit.options": "再構成精度とカット候補",
@@ -512,7 +503,6 @@
   "xcp.import.applied": "{0} を読み込みました（{1} fps、計 {2} F）。",
   "xcp.import.vivacity_len_synced": "Vivacity タイムラインの長さを {0} F に同期しました。",
   "xcp.import.unresolved_constraints": "コンストレイントでキャラまたはボーンを再選択してください：{0}",
-
   "settings.tab.general": "一般・表示",
   "settings.tab.mini_timeline": "ミニタイムライン",
   "settings.tab.shortcuts": "ショートカット",
@@ -559,10 +549,9 @@
   "settings.overlay.show_labels": "番号とフレーム表示",
   "settings.overlay.frustum_size": "視錐台サイズ",
   "settings.range.title": "移動制限",
-  "settings.range.tip": "カメラノードの現在 GPose ターゲットからの最大距離（{0}–{1} m、既定 {2} m）。ターゲット未選択時は無制限。\nノードとカーブはワールド座標で保持され、.xcp 出力や XAT 連動時のみ相対変換されます。\nギズモ・数値入力・ライブプレビューに適用され、既存ノードは自動移動しません。",
+  "settings.range.tip": "カメラノードの基準原点からの最大距離（{0}–{1} m、既定 {2} m）。ワールド座標では現在 GPose ターゲット基準（未選択時は無制限）、固定キャラ座標では対象キャラ基準です。\nノードとカーブは各参考座標系（ワールド／固定キャラ）で保持され、.xcp 出力や XAT 連動時に相対変換されます。\nギズモ・数値入力・ライブプレビューに適用され、既存ノードは自動移動しません。",
   "settings.range.radius": "移動半径 (m)",
   "settings.range.reset_tip": "既定範囲（{0} m）に戻します。",
-
   "shortcut.hint": "ドロップダウンから割り当てを変更できます。変更は即時反映・自動保存されます。",
   "shortcut.reset_tip": "すべてのキーボードショートカットとマウス修飾キーを初期値に戻します。",
   "shortcut.col.action": "操作",
@@ -582,7 +571,6 @@
   "shortcut.act.zoom_x": "ホイール横ズーム",
   "shortcut.act.zoom_y": "ホイール縦ズーム / トラック高さ",
   "shortcut.act.scroll_y": "ホイール縦スクロール",
-
   "curve.tilt_fmt": "チルト %.1f°",
   "curve.tilt_label": "チルト (°)",
   "curve.tilt_tip": "カーブ沿いのロール角。コンストレイントの「パス方向に追従」がオンの時のみ有効です。",
@@ -617,7 +605,7 @@
   "curve.axis_on_tip": "パス操作軸：オン（クリックで制御点とベジェハンドルを隠す）",
   "curve.axis_off_tip": "パス操作軸：オフ（クリックでゲーム画面に制御点とハンドルを表示）",
   "curve.axis_panel_tip": "オンにするとゲーム画面に制御点、ベジェハンドル、オブジェクト中心を表示します。\nアクティブトラックが追従中のカーブ制御点は常にクリック可能です。",
-  "curve.panel_help": "カーブとカメラノードはワールド座標を使用します。\nBlender と同様、オブジェクトモードで全体変換、編集モードで制御点とベジェハンドルを調整します。",
+  "curve.panel_help": "カーブとカメラノードは各参考座標系（ワールド座標または固定キャラ座標）で保持され、サイドバーの「参考座標系」から切り替えられます。\nBlender と同様、オブジェクトモードで全体変換、編集モードで制御点とベジェハンドルを調整します。",
   "curve.node_path_item": "「{0}」ノードパス",
   "curve.node_path_overridden": "「{0}」ノードパス (上書き中)",
   "curve.node_path_tip": "カメラノードから自動生成される既定のベジェ軌道です。",
@@ -679,7 +667,6 @@
   "curve.summary.empty": "空",
   "curve.summary.part": "{0} {1}点",
   "curve.summary.part_cyclic": "{0}環 {1}点",
-
   "constraint.summary_title": "コンストレイント",
   "constraint.summary_title_count": "コンストレイント ({0})",
   "constraint.win_close_tip": "「コンストレイント」編集ウィンドウを閉じる",
@@ -767,7 +754,6 @@
   "constraint.rec.btn_all": "全軌道をベイク",
   "constraint.rec.btn_all_tip": "F{0} から F{1} まで再生し、有効な全コンストレイントのボーン軌道を記録します。",
   "constraint.rec.footer_hint": "範囲 F{0}–F{1} · アニメーションでボーンが動く場合は書き出し前にベイクしてください",
-
   "graph.no_keys_hint": "このトラックにはカメラキーがありません。先に「タイムライン」でキーを追加してください。",
   "graph.status_anchors_synced": "速度カーブを反映し、カーブ制御点のタイムライン位置を通過フレームに同期しました。",
   "graph.mode.channel": "チャンネルカーブ",
@@ -858,7 +844,7 @@
   "graph.sg_fit_sel_tip": "選択中のキーにズームしてフォーカスします。",
   "graph.sg_normalize": "正規化",
   "graph.sg_normalize_tip": "単位の異なる表示チャンネルを [-1, 1] に正規化して並べて比較します。",
-  "graph.sg_help_base": "横軸はフレームです。パス進行度は全長比 (0–1)、位置オフセットはワールドメートル、回転と FoV は度です。\n",
+  "graph.sg_help_base": "横軸はフレームです。パス進行度は全長比 (0–1)、位置オフセットはトラックの参考座標系（ワールド／固定キャラ）のメートル、回転と FoV は度です。\n",
   "graph.sg_help_follow": "カーブ追従中：パス進行度を上下ドラッグしてカーブ上の位置を変え、ハンドルで速度を調整できます。",
   "graph.sg_help_nodepath": "ノードパスの形状はゲーム画面のハンドルで編集し、ここではハンドルで速度を調整します。",
   "graph.sg_selected_count": "選択 {0}",
@@ -881,7 +867,6 @@
   "graph.sg_move_ok": "キーフレームを編集しました。",
   "graph.sg_fit_sel_none": "表示対象となる選択キーがありません。",
   "graph.sg_locked": "チャンネルカーブはロックされています。先にモードを切り替えてください。",
-
   "overlay.cut_label": "切替 F{0}",
   "overlay.jump_before": "ジャンプ前",
   "overlay.jump_after": "ジャンプ後",
@@ -890,7 +875,6 @@
   "overlay.tooltip_pick_handle": "クリックでハンドルを選択",
   "overlay.tooltip_pick_follow_point": "{0} · P{1}（{2}）\nクリックでカーブ制御点を選択",
   "overlay.tooltip_pick_camera": "クリックでカメラノードを選択",
-
   "capture.anim.no_actor": "連動キャラが見つかりません（GPose ターゲットなし、またはシーン外）",
   "capture.anim.no_model": "対象にモデルがありません",
   "capture.anim.not_char": "対象はキャラクターではありません",
@@ -916,7 +900,6 @@
   "capture.cam.no_manager": "CameraManager が利用できません",
   "capture.cam.no_active": "アクティブなカメラがありません",
   "capture.cam.invalid_view": "無効なビュー行列：{0}",
-
   "core.default_track_name": "カメラ {0}",
   "core.fps_collision": "トラック「{0}」の F{1} は FPS 換算後にすべて F{2} に重なります。",
   "core.timeline_anchor_notice": "固定点は小数フレームを保持します。速度カーブ編集は制御点の通過フレームを同期し、制御点ドラッグは再タイミングします。切替や時間編集は速度と一部位置を変える場合があります（元に戻せます）。",

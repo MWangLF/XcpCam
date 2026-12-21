@@ -329,5 +329,101 @@ internal static class CameraSpaceTests
             }
             finally { NodeRange.MaxRange = savedLimit; }
         }
+
+        // 10. Rigid rotation around overall center preserves center, Bezier shape, curve points, and EditBaseline zero-drift replay
+        {
+            var tl = new CamTimeline();
+            var k0 = new Keyframe { Frame = 0, Pos = new Vector3(10, 4, 20), Rot = Quaternion.CreateFromYawPitchRoll(0.2f, 0.05f, 0f), Fov = 0.78f };
+            var k1 = new Keyframe { Frame = 30, Pos = new Vector3(14, 7, 22), Rot = Quaternion.CreateFromYawPitchRoll(0.6f, -0.08f, 0.03f), Fov = 0.85f };
+            var k2 = new Keyframe { Frame = 60, Pos = new Vector3(18, 4, 18), Rot = Quaternion.CreateFromYawPitchRoll(1.0f, 0.02f, -0.04f), Fov = 0.72f };
+            tl.ActiveTrack.Keys.AddRange([k0, k1, k2]);
+            CurveModel.Ensure(tl.ActiveTrack, tl.Fps);
+            tl.ActiveTrack.Shots[0].SetPathHandle(k1, left: false, new Vector3(1.2f, 1.8f, -0.9f));
+
+            var curve = CurveEdit.Create(CurvePrimitive.Bezier, new Vector3(14, 5, 20));
+            tl.Curves.Add(curve);
+            var beforeCurvePts = curve.Splines[0].Points.Select(p => curve.ToWorld(p.Co)).ToArray();
+
+            check(SpaceTransform.TryTrackCenter(tl.ActiveTrack, tl.Fps, out var pivot), "space: TryTrackCenter succeeds before overall rotation");
+            var beforeComp = ShotComposer.Create(tl, new PathSettings())!;
+            var beforeSamples = Enumerable.Range(0, 31).Select(i => beforeComp.Sample(i * 2)).ToArray();
+
+            var baseline = tl.CaptureEditBaseline();
+            const float rad = MathF.PI / 180f;
+            var deltaRot = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(65f * rad, 15f * rad, -10f * rad));
+
+            // Simulate multi-frame drag replay via EditBaseline before settling on final deltaRot
+            var midRot = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(-40f * rad, 25f * rad, 12f * rad));
+            SpaceTransform.RotateTrack(tl.ActiveTrack, tl.Fps, pivot, midRot);
+            SpaceTransform.RotateCurve(curve, pivot, midRot);
+            tl.RestoreEditBaseline(baseline);
+
+            var restoredComp = ShotComposer.Create(tl, new PathSettings())!;
+            float maxRestoreErr = 0f;
+            for(int i = 0; i <= 30; i++)
+                maxRestoreErr = MathF.Max(maxRestoreErr, Vector3.Distance(beforeSamples[i].Pos, restoredComp.Sample(i * 2).Pos));
+            check(maxRestoreErr < 1e-6f, $"space: EditBaseline restores exact pre-drag pose (err={maxRestoreErr:G3})");
+
+            // Apply final rotation around pivot
+            SpaceTransform.RotateTrack(tl.ActiveTrack, tl.Fps, pivot, deltaRot);
+            SpaceTransform.RotateCurve(tl.Curves[0], pivot, deltaRot);
+
+            check(SpaceTransform.TryTrackCenter(tl.ActiveTrack, tl.Fps, out var afterPivot)
+                && Vector3.Distance(pivot, afterPivot) < 1e-4f,
+                $"space: RotateTrack keeps overall center invariant (err={Vector3.Distance(pivot, afterPivot):G3})");
+
+            var afterComp = ShotComposer.Create(tl, new PathSettings())!;
+            float maxPosErr = 0f;
+            float minRotDot = 1f;
+            for(int i = 0; i <= 30; i++)
+            {
+                var p = afterComp.Sample(i * 2);
+                var expectedPos = pivot + Vector3.Transform(beforeSamples[i].Pos - pivot, deltaRot);
+                var expectedRot = Quaternion.Normalize(deltaRot * beforeSamples[i].Rot);
+                maxPosErr = MathF.Max(maxPosErr, Vector3.Distance(expectedPos, p.Pos));
+                minRotDot = MathF.Min(minRotDot, MathF.Abs(Quaternion.Dot(expectedRot, p.Rot)));
+            }
+            check(maxPosErr < 1e-3f && minRotDot > 0.999f,
+                $"space: RotateTrack rotates Bezier curve & orientation rigidly around center (posErr={maxPosErr:G3}, rotDot={minRotDot:G6})");
+
+            float maxCurveErr = 0f;
+            var afterCurve = tl.Curves[0];
+            for(int i = 0; i < beforeCurvePts.Length; i++)
+            {
+                var expected = pivot + Vector3.Transform(beforeCurvePts[i] - pivot, deltaRot);
+                var actual = afterCurve.ToWorld(afterCurve.Splines[0].Points[i].Co);
+                maxCurveErr = MathF.Max(maxCurveErr, Vector3.Distance(expected, actual));
+            }
+            check(maxCurveErr < 1e-4f, $"space: RotateCurve rotates curve control points rigidly around center (err={maxCurveErr:G3})");
+        }
+
+        // 11. RigidRotationScale clamps out-of-range overall rotation uniformly without squashing relative geometry
+        {
+            float savedLimit = NodeRange.MaxRange;
+            try
+            {
+                NodeRange.MaxRange = 10f;
+                // Center at (6, 0, 0); points at (6, 0, -4) and (6, 0, 4) start at distance sqrt(52) ~ 7.21 <= 10.
+                // Rotating 90 deg around Y moves one point to (10, 0, 0) [ok] and wait: let radius be 5 so 90 deg reaches (11, 0, 0) > 10!
+                var pivot = new Vector3(6, 0, 0);
+                Vector3[] pts = [new(6, 0, -5), new(6, 0, 5)]; // start dist = sqrt(61) ~ 7.81 <= 10
+                var rot90 = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(MathF.PI * 0.5f, 0f, 0f));
+                float scale = SpaceTransform.RigidRotationScale(pts, pivot, rot90, actorSpace: true);
+                check(scale > 0.05f && scale < 0.99f, $"space: RigidRotationScale clamps out-of-range rotation (scale={scale:G5})");
+
+                var applied = Quaternion.Normalize(Quaternion.Slerp(Quaternion.Identity, rot90, scale));
+                var p0 = pivot + Vector3.Transform(pts[0] - pivot, applied);
+                var p1 = pivot + Vector3.Transform(pts[1] - pivot, applied);
+                check(p0.Length() <= NodeRange.MaxRange + 1e-4f && p1.Length() <= NodeRange.MaxRange + 1e-4f,
+                    $"space: RigidRotationScale keeps rotated nodes inside limit ({p0.Length():G4}, {p1.Length():G4})");
+                check(MathF.Abs(Vector3.Distance(p0, p1) - Vector3.Distance(pts[0], pts[1])) < 1e-4f,
+                    "space: RigidRotationScale preserves rigid distance between nodes");
+
+                var smallRot = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(5f * MathF.PI / 180f, 0f, 0f));
+                float okScale = SpaceTransform.RigidRotationScale(pts, pivot, smallRot, actorSpace: true);
+                check(MathF.Abs(okScale - 1f) < 1e-6f, "space: RigidRotationScale keeps in-bounds rotation unchanged");
+            }
+            finally { NodeRange.MaxRange = savedLimit; }
+        }
     }
 }

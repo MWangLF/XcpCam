@@ -553,6 +553,26 @@ public sealed class CamTimeline
 
     public void Snapshot() => SaveHistory(false);
 
+    /// <summary>Opaque snapshot used to replay interactive multi-frame edits (such as overall rotation) without cumulative drift.</summary>
+    public sealed class EditBaseline
+    {
+        internal ProjectState State { get; }
+        internal EditBaseline(ProjectState state) => State = state;
+    }
+
+    public EditBaseline CaptureEditBaseline() => new(Capture(true));
+
+    public void RestoreEditBaseline(EditBaseline baseline)
+    {
+        ArgumentNullException.ThrowIfNull(baseline);
+        var src = baseline.State;
+        var clone = new ProjectState(src.Fps, src.Length, src.Playhead, src.ActiveTrackIndex,
+            src.PathInfluence, src.SelectedNodes.ToArray(),
+            src.Tracks.Select(t => t.Clone()).ToList(),
+            src.Curves.Select(c => c.Clone()).ToList());
+        Restore(clone, restoreEditor: false);
+    }
+
     private void SaveHistory(bool restoreEditor)
     {
         _undo.Add(new(Capture(true), restoreEditor));
