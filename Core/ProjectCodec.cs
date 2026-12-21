@@ -30,7 +30,8 @@ public static class ProjectCodec
     private static readonly Dictionary<Type, string> Members = new()
     {
         [typeof(ProjectEnvelope)] = "Version Fps Length Playhead ActiveTrackIndex PathInfluence SelectedNodes Tracks Curves",
-        [typeof(CamTrack)] = "Name Color Muted Solo Keys Shots FollowPath TrackConstraints",
+        [typeof(CamTrack)] = "Name Color Muted Solo Keys Shots FollowPath TrackConstraints Space",
+        [typeof(CameraSpace)] = "Mode TargetName TargetIndex FollowRotation",
         [typeof(Keyframe)] = "Id Frame HoldFrames CutIn CutAuto LastGap TimeSec Pos Rot Fov Tangent HoldSec SelfCheckError TargetName BasePos BaseRot",
         [typeof(ShotCurves)] = "Id AnchorNodeId Start End Name Intervals CutRestore CutObserved SeededNodes HoldRegions nodes poses Space PathProgress Offset followCurve EditorMode simpleVisited neutralSimple parameterSimple ManualFactors",
         [typeof(MotionInterval)] = "Id StartNodeId EndNodeId Start End HoldFrames Linked AutoTiming AutoSnapshot ProjectChannels Ranges FollowDistance SplitTiming SplitCurves SplitHoldFrames",
@@ -40,7 +41,7 @@ public static class ProjectCodec
         [typeof(SpatialCurves)] = "Channels Start End Revision Anchors LegacyInitialized GeneratedRevision DirtyTangents PreserveIntermediateKeys",
         [typeof(FCurve)] = "Keys",
         [typeof(CurveKey)] = "Id NodeId Frame Subframe Value Interpolation Mode AutomaticTangent Left Right",
-        [typeof(CurveObject)] = "Id Name Location Rotation Scale Splines OwnerTrack Revision",
+        [typeof(CurveObject)] = "Id Name Location Rotation Scale Splines OwnerTrack Revision Space",
         [typeof(Spline)] = "Type Cyclic Resolution Order Endpoint Points",
         [typeof(CurvePoint)] = "Id Co Left Right LeftType RightType W Tilt Radius",
         [typeof(FollowPathConstraint)] = "CurveId Enabled FollowCurve Forward Up UseRadius TimeAnchors EditorTiming LoopEndFrame",
@@ -79,7 +80,8 @@ public static class ProjectCodec
                 }
                 else if(member.Set == null && info.Type.GetProperty(name, flags) is { CanWrite: true } property)
                     member.Set = property.SetValue;
-                member.IsRequired = name is not ("Subframe" or "PreserveIntermediateKeys");
+                member.IsRequired = name is not ("Subframe" or "PreserveIntermediateKeys") &&
+                    !(name == "Space" && (info.Type == typeof(CamTrack) || info.Type == typeof(CurveObject)));
                 info.Properties.Add(member);
             }
             if(legacy != null && info.Type == typeof(MotionInterval)) AddLegacyProperties(info, legacy);

@@ -19,6 +19,7 @@ public sealed class CurveTool
     private readonly CamTimeline _tl;
     private readonly Overlay _overlay;
     private readonly GizmoEditor _gizmo;
+    private readonly ICameraSpaceSource _spaces;
     private readonly Func<Keyframe, ShotCurves?> _shotFor;
     private readonly Action<Keyframe> _writeNodePosition;
     private readonly Action<string, bool> _status;
@@ -41,10 +42,18 @@ public sealed class CurveTool
     public CurveSelection? Hover;
     private int _handleType = 1;
 
-    public CurveTool(CamTimeline tl, Overlay overlay, GizmoEditor gizmo, Func<Keyframe, ShotCurves?> shotFor,
-        Action<Keyframe> writeNodePosition, Action<string, bool> status)
+    public CurveTool(CamTimeline tl, Overlay overlay, GizmoEditor gizmo, ICameraSpaceSource spaces,
+        Func<Keyframe, ShotCurves?> shotFor, Action<Keyframe> writeNodePosition, Action<string, bool> status)
     {
-        _tl = tl; _overlay = overlay; _gizmo = gizmo; _shotFor = shotFor; _writeNodePosition = writeNodePosition; _status = status;
+        _tl = tl; _overlay = overlay; _gizmo = gizmo; _spaces = spaces; _shotFor = shotFor; _writeNodePosition = writeNodePosition; _status = status;
+    }
+
+    private bool TrySpaceBasis(CameraSpace space, out SpaceBasis basis)
+    {
+        if(space.IsWorld) { basis = SpaceBasis.Identity; return true; }
+        if(_spaces.Resolve(space) is { } resolved) { basis = resolved; return true; }
+        basis = SpaceBasis.Identity;
+        return false;
     }
 
     public CurveObject? Curve => CurveId is Guid id ? _tl.Curves.FirstOrDefault(c => c.Id == id) : null;
@@ -73,19 +82,24 @@ public sealed class CurveTool
         if(!_overlay.Enabled) return;
         foreach(var curve in _tl.Curves)
         {
+            if(!TrySpaceBasis(curve.Space, out var basis)) continue;
             bool selected = curve.Id == CurveId;
             bool followed = _tl.Tracks.Any(t => t.FollowPath?.CurveId == curve.Id);
             uint color = selected ? 0xFF3399FF : followed ? 0xFFDDDDDD : 0xFF999999;
             foreach(var spline in curve.Splines)
                 if(CurvePath.Create(spline, curve.Matrix) is { } path)
-                    _overlay.DrawPolyline(path.Polyline(), color, selected ? 2.5f : 1.5f);
+                {
+                    var pts = path.Polyline();
+                    if(!basis.IsIdentity) pts = pts.Select(basis.ToWorldPoint).ToList();
+                    _overlay.DrawPolyline(pts, color, selected ? 2.5f : 1.5f);
+                }
             if(_overlay.ShowLabels && curve.PathSpline is { } first && first.Points.Count > 0)
-                _overlay.DrawLabel(curve.ToWorld(first.Points[0].Co), curve.Name, color);
+                _overlay.DrawLabel(basis.ToWorldPoint(curve.ToWorld(first.Points[0].Co)), curve.Name, color);
         }
         DrawFollowedPoints();
         if(!Active) return;
         if(Curve is { } c && EditMode) DrawCage(c);
-        else if(Curve is { } o && !EditMode && _overlay.ToScreen(Pivot(o), out var s))
+        else if(Curve is { } o && !EditMode && TrySpaceBasis(o.Space, out var ob) && _overlay.ToScreen(ob.ToWorldPoint(Pivot(o)), out var s))
             Candidates.Add((new CurveSelection(-1, -1), s));
         else if(EditingNodePath && _tl.ActiveTrack.FollowPath == null) DrawNodePathCage();
     }
@@ -95,11 +109,12 @@ public sealed class CurveTool
         var track = _tl.ActiveTrack;
         if(track.FollowPath is not { } follow || track.FollowCurve is not { } curve || curve.PathSpline is not { } spline) return;
         if(Active && EditMode && CurveId == curve.Id) return;
+        if(!TrySpaceBasis(curve.Space, out var basis)) return;
         int si = curve.Splines.IndexOf(spline);
         bool context = CurveId == curve.Id && EditMode;
         for(int i = 0; i < spline.Points.Count; i++)
         {
-            var w = curve.ToWorld(spline.Points[i].Co);
+            var w = basis.ToWorldPoint(curve.ToWorld(spline.Points[i].Co));
             bool sel = context && Selection.Contains(new CurveSelection(si, i));
             bool anchored = follow.TimeAnchors.ContainsKey(spline.Points[i].Id);
             _overlay.DrawMarker(w, sel ? 0xFF33AAFF : anchored ? 0xFFFFCC66 : 0xFFFFFFFF, anchored, sel);
@@ -199,19 +214,20 @@ public sealed class CurveTool
 
     private void DrawCage(CurveObject curve)
     {
+        if(!TrySpaceBasis(curve.Space, out var basis)) return;
         for(int si = 0; si < curve.Splines.Count; si++)
         {
             var spline = curve.Splines[si];
             for(int i = 0; i < spline.Points.Count; i++)
             {
                 var p = spline.Points[i];
-                var co = curve.ToWorld(p.Co);
+                var co = basis.ToWorldPoint(curve.ToWorld(p.Co));
                 bool pointSelected = Selection.Contains(new CurveSelection(si, i));
                 if(spline.Type == SplineType.Bezier)
                 {
                     foreach(var (part, local, type) in new[] { (CurvePart.Left, p.Left, p.LeftType), (CurvePart.Right, p.Right, p.RightType) })
                     {
-                        var hw = curve.ToWorld(local);
+                        var hw = basis.ToWorldPoint(curve.ToWorld(local));
                         bool hs = pointSelected || Selection.Contains(new CurveSelection(si, i, part));
                         _overlay.DrawLine(co, hw, HandleColor(type), 1.2f);
                         _overlay.DrawMarker(hw, hs ? 0xFF33AAFF : HandleColor(type), false, hs);
@@ -219,7 +235,7 @@ public sealed class CurveTool
                     }
                 }
                 else if(i + 1 < spline.Points.Count || spline.Cyclic)
-                    _overlay.DrawLine(co, curve.ToWorld(spline.Wrap(i + 1).Co), 0xFF808080, 1, true);
+                    _overlay.DrawLine(co, basis.ToWorldPoint(curve.ToWorld(spline.Wrap(i + 1).Co)), 0xFF808080, 1, true);
                 _overlay.DrawMarker(co, pointSelected ? 0xFF33AAFF : 0xFF101010, true, pointSelected);
                 if(_overlay.ToScreen(co, out var sc)) Candidates.Add((new CurveSelection(si, i), sc));
             }
@@ -228,18 +244,20 @@ public sealed class CurveTool
 
     private void DrawNodePathCage()
     {
+        if(!TrySpaceBasis(_tl.ActiveTrack.Space, out var basis)) return;
         var nodes = PathNodes;
         for(int i = 0; i < nodes.Count; i++)
         {
             if(ShotOf(nodes[i]) is not { } shot || shot.PathHandles(nodes[i]) is not { } h) continue;
-            var co = shot.NodePose(nodes[i]).Pos;
+            var localCo = shot.NodePose(nodes[i]).Pos;
+            var co = basis.ToWorldPoint(localCo);
             bool pointSelected = Selection.Contains(new CurveSelection(0, i));
             var color = HandleColor(h.type);
             bool first = i == 0, last = i == nodes.Count - 1;
             foreach(var (part, offset) in new[] { (CurvePart.Left, h.left), (CurvePart.Right, h.right) })
             {
                 if(part == CurvePart.Left && first || part == CurvePart.Right && last) continue;
-                var hw = co + offset;
+                var hw = basis.ToWorldPoint(localCo + offset);
                 bool hs = Selection.Contains(new CurveSelection(0, i, part));
                 _overlay.DrawLine(co, hw, color, 1.2f);
                 _overlay.DrawMarker(hw, hs ? 0xFF33AAFF : color, false, hs);
@@ -272,18 +290,19 @@ public sealed class CurveTool
     public bool ScaleWantsInput()
     {
         if(_gizmo.Operation != GizmoEditor.Op.Scale || !_gizmo.Enabled || !OwnsGizmo || Curve is not { } curve) return false;
-        if(!EditMode) return _gizmo.ScaleWantsInput(Pivot(curve), curve.Rotation);
-        return SelectedCenter(curve) is { } center && _gizmo.ScaleWantsInput(center, Quaternion.Identity);
+        if(!TrySpaceBasis(curve.Space, out var basis)) return false;
+        if(!EditMode) return _gizmo.ScaleWantsInput(basis.ToWorldPoint(Pivot(curve)), basis.ToWorldRotation(curve.Rotation));
+        return SelectedCenter(curve, basis) is { } center && _gizmo.ScaleWantsInput(center, Quaternion.Identity);
     }
 
-    private Vector3? SelectedCenter(CurveObject curve)
+    private Vector3? SelectedCenter(CurveObject curve, SpaceBasis basis)
     {
         var center = Vector3.Zero;
         int count = 0;
         foreach(var part in Selection)
         {
             if(!ValidPart(curve, part)) continue;
-            center += PartWorld(curve, part);
+            center += PartWorld(curve, part, basis);
             count++;
         }
         return count == 0 ? null : center / count;
@@ -310,24 +329,28 @@ public sealed class CurveTool
 
     private void ObjectGizmo(CurveObject curve)
     {
+        if(!TrySpaceBasis(curve.Space, out var basis)) return;
         var pivot = Pivot(curve);
         var local = curve.ToLocal(pivot);
-        var p = pivot; var r = curve.Rotation; var s = curve.Scale;
+        var p = basis.ToWorldPoint(pivot);
+        var r = basis.ToWorldRotation(curve.Rotation);
+        var s = curve.Scale;
         bool changed = _gizmo.DrawTransform(ref p, ref r, ref s, _gizmo.Operation);
         Started();
         if(changed)
         {
-            curve.Rotation = r; curve.Scale = s;
-            curve.Location = p - Vector3.Transform(local * s, r);
+            curve.Rotation = basis.ToLocalRotation(r);
+            curve.Scale = s;
+            curve.Location = basis.ToLocalPoint(p) - Vector3.Transform(local * s, curve.Rotation);
             curve.Touch(); _tl.Touch();
         }
         LimitNote();
     }
 
-    private Vector3 PartWorld(CurveObject curve, CurveSelection s)
+    private static Vector3 PartWorld(CurveObject curve, CurveSelection s, SpaceBasis basis)
     {
         var p = curve.Splines[s.Spline].Points[s.Point];
-        return curve.ToWorld(s.Part switch { CurvePart.Left => p.Left, CurvePart.Right => p.Right, _ => p.Co });
+        return basis.ToWorldPoint(curve.ToWorld(s.Part switch { CurvePart.Left => p.Left, CurvePart.Right => p.Right, _ => p.Co }));
     }
 
     private Vector3 _pointScale = Vector3.One;
@@ -335,7 +358,8 @@ public sealed class CurveTool
     private void PointGizmo(CurveObject curve)
     {
         Selection.RemoveWhere(s => !ValidPart(curve, s));
-        if(SelectedCenter(curve) is not { } center) return;
+        if(!TrySpaceBasis(curve.Space, out var basis)) return;
+        if(SelectedCenter(curve, basis) is not { } center) return;
         var p = center; var r = Quaternion.Identity; var scale = Vector3.One;
         var op = _gizmo.Operation;
         bool changed = _gizmo.DrawTransform(ref p, ref r, ref scale, op);
@@ -355,6 +379,7 @@ public sealed class CurveTool
                 GizmoEditor.Op.Scale => center + (world - center) * scale,
                 _ => world + (p - center),
             };
+            Vector3 Remap(Vector3 objLocal) => curve.ToLocal(basis.ToLocalPoint(Map(basis.ToWorldPoint(curve.ToWorld(objLocal)))));
             foreach(var group in Selection.GroupBy(s => s.Spline))
             {
                 var spline = curve.Splines[group.Key];
@@ -362,15 +387,15 @@ public sealed class CurveTool
                 foreach(int i in points)
                 {
                     var pt = spline.Points[i];
-                    pt.Co = curve.ToLocal(Map(curve.ToWorld(pt.Co)));
-                    pt.Left = curve.ToLocal(Map(curve.ToWorld(pt.Left)));
-                    pt.Right = curve.ToLocal(Map(curve.ToWorld(pt.Right)));
+                    pt.Co = Remap(pt.Co);
+                    pt.Left = Remap(pt.Left);
+                    pt.Right = Remap(pt.Right);
                 }
                 foreach(var s in group.Where(s => s.Part != CurvePart.Point && !points.Contains(s.Point)))
                 {
                     var pt = spline.Points[s.Point];
                     bool left = s.Part == CurvePart.Left;
-                    CurveEdit.MoveHandle(spline, s.Point, left, curve.ToLocal(Map(curve.ToWorld(left ? pt.Left : pt.Right))));
+                    CurveEdit.MoveHandle(spline, s.Point, left, Remap(left ? pt.Left : pt.Right));
                 }
                 spline.CalcHandles();
             }
@@ -383,14 +408,14 @@ public sealed class CurveTool
     {
         var nodes = PathNodes;
         Selection.RemoveWhere(s => s.Point >= nodes.Count);
-        if(Selection.Count == 0) return;
+        if(Selection.Count == 0 || !TrySpaceBasis(_tl.ActiveTrack.Space, out var basis)) return;
         Vector3 World(CurveSelection s)
         {
             var node = nodes[s.Point];
-            if(ShotOf(node) is not { } shot) return node.Pos;
+            if(ShotOf(node) is not { } shot) return basis.ToWorldPoint(node.Pos);
             var co = shot.NodePose(node).Pos;
-            if(s.Part == CurvePart.Point || shot.PathHandles(node) is not { } h) return co;
-            return co + (s.Part == CurvePart.Left ? h.left : h.right);
+            if(s.Part == CurvePart.Point || shot.PathHandles(node) is not { } h) return basis.ToWorldPoint(co);
+            return basis.ToWorldPoint(co + (s.Part == CurvePart.Left ? h.left : h.right));
         }
         var center = Selection.Aggregate(Vector3.Zero, (sum, s) => sum + World(s)) / Selection.Count;
         var p = center; var r = Quaternion.Identity; var scale = Vector3.One;
@@ -398,20 +423,22 @@ public sealed class CurveTool
         Started();
         if(changed)
         {
-            var delta = p - center;
+            var localDelta = basis.ToLocalVector(p - center);
+            bool actorSpace = _tl.ActiveTrack.Space.IsActor;
             foreach(var s in Selection)
             {
                 var node = nodes[s.Point];
                 if(ShotOf(node) is not { } shot) continue;
                 if(s.Part == CurvePart.Point)
                 {
-                    node.Pos = GizmoEditor.ClampRange(shot.NodePose(node).Pos + delta);
+                    var next = shot.NodePose(node).Pos + localDelta;
+                    node.Pos = actorSpace ? NodeRange.Clamp(next) : GizmoEditor.ClampRange(next);
                     _writeNodePosition(node);
                 }
                 else if(!Selection.Contains(s with { Part = CurvePart.Point }) && shot.PathHandles(node) is { } h)
                 {
                     bool left = s.Part == CurvePart.Left;
-                    shot.SetPathHandle(node, left, (left ? h.left : h.right) + delta);
+                    shot.SetPathHandle(node, left, (left ? h.left : h.right) + localDelta);
                     _tl.Touch();
                 }
             }
@@ -435,7 +462,23 @@ public sealed class CurveTool
     public void Add(CurvePrimitive kind)
     {
         _tl.Snapshot();
-        var curve = CurveEdit.Create(kind, AddLocation());
+        var worldLocation = AddLocation();
+        var space = _tl.ActiveTrack.Space.Clone();
+        Vector3 location;
+        Quaternion rotation = Quaternion.Identity;
+        if(space.IsActor && TrySpaceBasis(space, out var basis))
+        {
+            location = basis.ToLocalPoint(worldLocation);
+            rotation = basis.ToLocalRotation(Quaternion.Identity);
+        }
+        else
+        {
+            space = CameraSpace.World();
+            location = worldLocation;
+        }
+        var curve = CurveEdit.Create(kind, location);
+        curve.Rotation = rotation;
+        curve.Space = space;
         int n = 1; string baseName = curve.Name;
         while(_tl.Curves.Any(c => c.Name == curve.Name)) curve.Name = $"{baseName}.{n++:000}";
         _tl.Curves.Add(curve);
@@ -724,7 +767,11 @@ public sealed class CurveTool
 
             var loc = c.Location;
             ImGui.SetNextItemWidth(fieldW);
-            if(ImGui.DragFloat3($"{posLbl}##cpos", ref loc, .01f)) { c.Location = GizmoEditor.ClampRange(loc); c.Touch(); _tl.Touch(); }
+            if(ImGui.DragFloat3($"{posLbl}##cpos", ref loc, .01f))
+            {
+                c.Location = c.Space.IsActor ? NodeRange.Clamp(loc) : GizmoEditor.ClampRange(loc);
+                c.Touch(); _tl.Touch();
+            }
             if(ImGui.IsItemActivated()) _tl.Snapshot();
 
             var euler = ShotCurves.Euler(c.Rotation);

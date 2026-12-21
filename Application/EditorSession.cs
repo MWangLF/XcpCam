@@ -16,6 +16,7 @@ internal sealed class EditorSession : IDisposable
     private readonly ITargetManager _targets;
     private bool _wasGpose;
     private float? _lookSynced;
+    private SpaceBasis? _lookBasis;
 
     public CamTimeline Timeline { get; } = new();
     public EditorPlayback Playback { get; }
@@ -41,8 +42,8 @@ internal sealed class EditorSession : IDisposable
         _brio = brio;
         _bones = bones;
         Playback = new EditorPlayback(Timeline, brio, bones, () => clientState.IsGPosing, SetStatus, Try);
-        Composition = new CameraComposition(Timeline, bones, log);
-        Nodes = new CameraNodeEditor(Timeline, Composition, Playback, targets, log, SetStatus);
+        Composition = new CameraComposition(Timeline, bones, bones, log);
+        Nodes = new CameraNodeEditor(Timeline, Composition, Playback, targets, bones, log, SetStatus);
         Recorder = new TrajectoryRecorder(Timeline, bones, Playback, SetStatus, Try);
         Sync = new TimelineSync(brio, log)
         {
@@ -110,6 +111,8 @@ internal sealed class EditorSession : IDisposable
             RebuildPathIfNeeded();
         }
         Playback.SyncImportedVivacityLength();
+        if(!Composition.ActiveSpacesAvailable(out var missing))
+            throw new InvalidOperationException(I18n.T("space.err_missing_actor", missing));
         var export = Composition.ExportComposer(out var warning)
             ?? throw new InvalidOperationException(I18n.T("status.export_need_node"));
         Sync.StartFrame = Timeline.FirstFrame;
@@ -120,6 +123,8 @@ internal sealed class EditorSession : IDisposable
     public void BakeToCamera(BrioBridge.FreeCam camera)
     {
         RebuildPathIfNeeded();
+        if(!Composition.ActiveSpacesAvailable(out var missing))
+            throw new InvalidOperationException(I18n.T("space.err_missing_actor", missing));
         var composer = Composition.ExportComposer(out var warning)
             ?? throw new InvalidOperationException(I18n.T("status.export_need_node"));
         Bake.Bake(camera, composer, Vector3.Zero, Quaternion.Identity);
@@ -150,6 +155,7 @@ internal sealed class EditorSession : IDisposable
         if(!CanLookThrough) { LookThrough = false; return; }
         LookThrough = enabled;
         _lookSynced = null;
+        _lookBasis = null;
         if(LookThrough && !_brio.CurrentCameraIsFree)
         {
             LookThrough = false;
@@ -160,9 +166,21 @@ internal sealed class EditorSession : IDisposable
     private void UpdatePreview(ShotComposer composer)
     {
         if(!_brio.IsConnected) return;
-        // A paused preview leaves the view free unless a tracking constraint owns the rotation.
-        if(!composer.Tracking && _lookSynced is float last && last == Timeline.Playhead) return;
+        if(!composer.TrySpaceAt(Timeline.Playhead, out var basis))
+        {
+            if(_lookBasis != null || _lookSynced != null)
+            {
+                _lookSynced = null;
+                _lookBasis = null;
+                SetStatus(I18n.T("space.err_missing_preview"), true);
+            }
+            return;
+        }
+        // A paused preview leaves the view free unless tracking owns rotation or the bound actor moved.
+        if(!composer.Tracking && _lookSynced is float last && last == Timeline.Playhead &&
+            _lookBasis is SpaceBasis prev && prev.ApproximatelyEquals(basis)) return;
         _lookSynced = Timeline.Playhead;
+        _lookBasis = basis;
         var pose = composer.Sample(Timeline.Playhead);
         if(!XcpMath.IsFinite(pose.Pos) || !XcpMath.IsFinite(pose.Rot) || !float.IsFinite(pose.Fov)) return;
         if(!ApplyCamera(pose))
@@ -183,6 +201,7 @@ internal sealed class EditorSession : IDisposable
     {
         Playback.ImportedProject();
         _lookSynced = null;
+        _lookBasis = null;
         Nodes.Selected = null;
         Composition.Invalidate();
         RebuildPathIfNeeded();
@@ -194,6 +213,8 @@ internal sealed class EditorSession : IDisposable
         int length = Timeline.Length;
         if(redo) Timeline.Redo(); else Timeline.Undo();
         if(Timeline.Revision == revision) return;
+        _lookSynced = null;
+        _lookBasis = null;
         Nodes.Selected = null;
         Playback.RestoredProject(length);
     }

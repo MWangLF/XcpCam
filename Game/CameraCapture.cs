@@ -1,3 +1,4 @@
+using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using System.Numerics;
@@ -20,18 +21,24 @@ public static unsafe class CameraCapture
         float FovRender, float FovProjection,
         Vector3 BasePos, Quaternion BaseRot, string TargetName);
 
+    public static bool TryGetTransform(IGameObject go, out Vector3 pos, out Quaternion rot, out string error)
+    {
+        pos = default; rot = Quaternion.Identity; error = "";
+        var native = (GameObjectStruct*)go.Address;
+        if(native == null || native->DrawObject == null) { error = I18n.T("capture.cam.no_draw_object"); return false; }
+
+        var obj = &native->DrawObject->Object;
+        pos = new Vector3(obj->Position.X, obj->Position.Y, obj->Position.Z);
+        rot = Quaternion.Normalize(new Quaternion(obj->Rotation.X, obj->Rotation.Y, obj->Rotation.Z, obj->Rotation.W));
+        return XcpMath.IsFinite(pos) && XcpMath.IsFinite(rot);
+    }
+
     public static bool TryGetBase(ITargetManager targets, out Vector3 basePos, out Quaternion baseRot, out string name, out string error)
     {
         basePos = default; baseRot = Quaternion.Identity; name = ""; error = "";
         var go = targets.GPoseTarget;
         if(go == null) { error = I18n.T("capture.cam.no_gpose_target"); return false; }
-
-        var native = (GameObjectStruct*)go.Address;
-        if(native == null || native->DrawObject == null) { error = I18n.T("capture.cam.no_draw_object"); return false; }
-
-        var obj = &native->DrawObject->Object;
-        basePos = new Vector3(obj->Position.X, obj->Position.Y, obj->Position.Z);
-        baseRot = new Quaternion(obj->Rotation.X, obj->Rotation.Y, obj->Rotation.Z, obj->Rotation.W);
+        if(!TryGetTransform(go, out basePos, out baseRot, out error)) return false;
         name = go.Name.TextValue;
         return true;
     }

@@ -292,6 +292,47 @@ public sealed class ShotCurves
     private Guid followCurve;
     public bool IsFollowing => Follow != null;
     internal void ClearFollow() { Follow = null; followCurve = Guid.Empty; }
+
+    /// <summary>Re-expresses this shot's stored poses, spatial F-curves and offsets into a new reference basis.</summary>
+    internal void TransformSpace(Func<Vector3, Vector3> mapPoint, Func<Vector3, Vector3> mapVector,
+        Func<Quaternion, Quaternion> mapRotation, bool rotated, bool followCurveOrientation)
+    {
+        SpaceTransform.TransformVectorCurves(
+            Space.Channels[SpatialChannel.PositionX],
+            Space.Channels[SpatialChannel.PositionY],
+            Space.Channels[SpatialChannel.PositionZ],
+            mapPoint, mapVector);
+
+        if(rotated)
+        {
+            SpaceTransform.TransformRotationCurves(
+                Space.Channels[SpatialChannel.Yaw],
+                Space.Channels[SpatialChannel.Pitch],
+                Space.Channels[SpatialChannel.Roll],
+                mapRotation);
+
+            if(!followCurveOrientation && Offset.Length == 3 &&
+                (Offset[0].Keys.Count > 0 || Offset[1].Keys.Count > 0 || Offset[2].Keys.Count > 0))
+            {
+                SpaceTransform.TransformVectorCurves(Offset[0], Offset[1], Offset[2], mapVector, mapVector);
+            }
+        }
+
+        // Update cached node poses so CurveModel.Ensure treats them as consistent rather than stale diffs.
+        var keyIds = poses.Keys.ToArray();
+        foreach(var id in keyIds)
+        {
+            var old = poses[id];
+            poses[id] = new XcpFrame(mapPoint(old.Pos), mapRotation(old.Rot), old.Fov);
+        }
+        foreach(var n in nodes)
+        {
+            if(poses.TryGetValue(n.Id, out var p)) { n.Pos = p.Pos; n.Rot = p.Rot; }
+        }
+        Space.DirtyTangents.Clear();
+        spatialRevision = -1;
+        Space.Touch();
+    }
     public CurveEditorMode EditorMode { get; private set; }
     private bool simpleVisited;
     private bool neutralSimple;

@@ -16,12 +16,13 @@ namespace XcpCam;
 /// skeleton transform. Pointers are re-resolved on every read (like <see cref="AnimationClock"/>); results are
 /// cached for one framework tick, so sampling many frames in one tick reads the game once per target.
 /// </summary>
-public sealed unsafe class BoneSource : ITrackTargetSource
+public sealed unsafe class BoneSource : ITrackTargetSource, ICameraSpaceSource
 {
     private readonly IObjectTable _objects;
     private readonly ITargetManager _targets;
     private readonly IClientState _clientState;
     private readonly Dictionary<string, Vector3?> _tick = new();
+    private readonly Dictionary<string, SpaceBasis?> _spaceTick = new();
     private readonly Dictionary<nint, Dictionary<string, int>> _boneIndex = new();
 
     /// <summary>Common bones listed first in the picker (with i18n label keys).</summary>
@@ -54,7 +55,25 @@ public sealed unsafe class BoneSource : ITrackTargetSource
     public void NewTick()
     {
         _tick.Clear();
+        _spaceTick.Clear();
         if(_boneIndex.Count > 64) _boneIndex.Clear();
+    }
+
+    public SpaceBasis? Resolve(CameraSpace space)
+    {
+        if(space.IsWorld) return SpaceBasis.Identity;
+        string key = $"{space.TargetName}|{space.TargetIndex}|{space.FollowRotation}";
+        if(_spaceTick.TryGetValue(key, out var cached)) return cached;
+        SpaceBasis? result = null;
+        try
+        {
+            if(Resolve(space.TargetName, ref space.TargetIndex) is { } actor &&
+                CameraCapture.TryGetTransform(actor, out var pos, out var rot, out _))
+                result = new SpaceBasis(pos, space.FollowRotation ? rot : Quaternion.Identity);
+        }
+        catch { result = null; }
+        _spaceTick[key] = result;
+        return result;
     }
 
     public Vector3? Position(TrackConstraint c, float frame)

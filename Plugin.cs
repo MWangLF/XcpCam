@@ -42,8 +42,8 @@ public sealed class Plugin : IDalamudPlugin
         I18n.Initialize(config.Language, clientState.ClientLanguage.ToString(), (int)clientState.ClientLanguage, pi.UiLanguage);
 
         _brio = new BrioBridge(log);
-        var overlay = new Overlay(gameGui, clientState, targets);
         var bones = new BoneSource(objects, targets, clientState);
+        var overlay = new Overlay(gameGui, clientState, targets, bones);
         var physics = new RenderPhysics(pi, commands, interop, log);
         _session = new EditorSession(targets, clientState, log, _brio, bones, new ViewportFrameSource(gameGui, pi.UiBuilder), physics);
         _main = new MainWindow(targets, clientState, _brio, overlay, bones, config, () => pi.SavePluginConfig(config), _session);

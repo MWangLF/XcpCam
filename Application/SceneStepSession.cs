@@ -116,6 +116,7 @@ internal sealed class SceneStepSession(EditorSession editor, BrioBridge brio, Bo
         editor.Timeline.Playhead = (float)plan.ProjectFrame(cursor.Step);
         _lease!.Apply(time);
         _actors!.Apply(time);
+        bones.NewTick();
         ApplyPose();
         _physics!.Schedule(plan.PhysicsDue(cursor.Step));
         _clock!.Schedule(cursor.ExpectedDelta);
@@ -123,7 +124,10 @@ internal sealed class SceneStepSession(EditorSession editor, BrioBridge brio, Bo
 
     private void ApplyPose()
     {
-        _pose = editor.Composition.Composer!.Sample(editor.Timeline.Playhead);
+        var composer = editor.Composition.Composer!;
+        if(!composer.TrySpaceAt(editor.Timeline.Playhead, out _))
+            throw new InvalidOperationException(I18n.T("space.err_missing_render"));
+        _pose = composer.Sample(editor.Timeline.Playhead);
         if(!XcpMath.IsFinite(_pose.Pos) || !XcpMath.IsFinite(_pose.Rot) || _pose.Rot.LengthSquared() < 1e-8f ||
             !float.IsFinite(_pose.Fov) || Vector3.Distance(NodeRange.ClampWorld(_pose.Pos), _pose.Pos) > 0.001f || !editor.ApplyCamera(_pose, render: true))
             throw new InvalidOperationException(I18n.T("render.camera"));

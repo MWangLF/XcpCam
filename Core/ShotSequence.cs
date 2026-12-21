@@ -41,6 +41,11 @@ public sealed class ShotSequence
     public IReadOnlyList<TrackConstraint> Constraints { get; private init; } = [];
     public ITrackTargetSource? Targets { get; private init; }
     public bool Tracking => Constraints.Count > 0 && Targets != null;
+    public CameraSpace Space { get; private init; } = new();
+    public CameraSpace? FollowCurveSpace { get; private init; }
+    public bool FollowCurveOrientation { get; private init; }
+    public ICameraSpaceSource? Spaces { get; private init; }
+    public bool IsActorSpace => Space.IsActor || FollowCurveSpace?.IsActor == true;
 
     private ShotSequence(List<ShotSegment> segments, int fps)
     {
@@ -62,20 +67,58 @@ public sealed class ShotSequence
         TotalLength = length;
     }
 
-    public static ShotSequence? Create(CamTrack track, int fps, ITrackTargetSource? targets = null)
+    public static ShotSequence? Create(CamTrack track, int fps, ITrackTargetSource? targets = null, ICameraSpaceSource? spaces = null)
     {
         CurveModel.Ensure(track, fps);
         if(track.Keys.Count == 0) return null;
         var groups = CurveModel.Groups(track);
+        var followSpace = track.FollowPath is { Enabled: true } && track.FollowCurve is { } curve && !curve.Space.SameSpace(track.Space)
+            ? curve.Space : null;
         return new ShotSequence(track.Shots.Select((s, i) => new ShotSegment
         { Keys = groups[i], Curves = s, Fps = fps }).ToList(), fps)
-        { Constraints = track.TrackConstraints.Where(c => c.Enabled).ToList(), Targets = targets };
+        {
+            Constraints = track.TrackConstraints.Where(c => c.Enabled).ToList(),
+            Targets = targets,
+            Space = track.Space,
+            FollowCurveSpace = followSpace,
+            FollowCurveOrientation = track.FollowPath?.FollowCurve == true,
+            Spaces = spaces,
+        };
     }
 
-    /// <summary>Applies the tracking constraints (after Follow Path, which is part of the curves) to a pose at a frame.</summary>
-    public XcpFrame Constrain(XcpFrame pose, float frame)
+    public bool TryBasis(out SpaceBasis basis)
     {
-        if(!Tracking) return pose;
+        if(Space.IsWorld) { basis = SpaceBasis.Identity; return true; }
+        if(Spaces?.Resolve(Space) is { } resolved) { basis = resolved; return true; }
+        basis = SpaceBasis.Identity;
+        return false;
+    }
+
+    public bool TryFollowBasis(out SpaceBasis basis)
+    {
+        if(FollowCurveSpace == null) return TryBasis(out basis);
+        if(FollowCurveSpace.IsWorld) { basis = SpaceBasis.Identity; return true; }
+        if(Spaces?.Resolve(FollowCurveSpace) is { } resolved) { basis = resolved; return true; }
+        basis = SpaceBasis.Identity;
+        return false;
+    }
+
+    public bool SpaceAvailable => TryBasis(out _) && TryFollowBasis(out _);
+
+    /// <summary>Converts a pose sampled in this track's reference frame into world space.</summary>
+    public XcpFrame ToWorld(XcpFrame local)
+    {
+        TryBasis(out var trackBasis);
+        if(FollowCurveSpace == null) return trackBasis.ToWorld(local);
+        TryFollowBasis(out var curveBasis);
+        var rotBasis = FollowCurveOrientation ? curveBasis : trackBasis;
+        return new XcpFrame(curveBasis.ToWorldPoint(local.Pos), rotBasis.ToWorldRotation(local.Rot), local.Fov);
+    }
+
+    /// <summary>Applies the tracking constraints (after Follow Path, which is part of the curves) to a world-space pose at a frame.</summary>
+    public XcpFrame Constrain(XcpFrame worldPose, float frame)
+    {
+        if(!Tracking) return worldPose;
         XcpFrame? first = null;
         foreach(var c in Constraints)
         {
@@ -84,12 +127,12 @@ public sealed class ShotSequence
             if(c.KeepFraming)
             {
                 // the target's size on screen at the track's first node is kept
-                first ??= Segments[0].SampleAt(Start);
+                first ??= ToWorld(Segments[0].SampleAt(Start));
                 if(Targets.Position(c, Start) is { } bone0) framing = TrackSolver.Framing(first.Value, bone0 + c.TargetOffset);
             }
-            pose = TrackSolver.Apply(c, pose, bone + c.TargetOffset, Targets.Aspect, framing);
+            worldPose = TrackSolver.Apply(c, worldPose, bone + c.TargetOffset, Targets.Aspect, framing);
         }
-        return pose;
+        return worldPose;
     }
 
     // Legacy callers/tests can seed a fresh curve track from captured nodes; old pacing is intentionally ignored.
@@ -104,17 +147,25 @@ public sealed class ShotSequence
         return i;
     }
 
-    public (XcpFrame pose, int segment) Sample(float frame)
+    /// <summary>Samples the track in its own reference space (world or actor-local).</summary>
+    public (XcpFrame pose, int segment) SampleLocal(float frame)
     {
         int i = SegmentAt(frame);
         return (Segments[i].SampleAt(frame), i);
+    }
+
+    /// <summary>Samples the track and transforms the pose into world space.</summary>
+    public (XcpFrame pose, int segment) Sample(float frame)
+    {
+        var (local, segment) = SampleLocal(frame);
+        return (ToWorld(local), segment);
     }
 
     public float? SpeedAt(float frame)
     {
         if(frame < Start || frame > End) return null;
         float d = Fps / 60f;
-        var (a, sa) = Sample(frame); var (b, sb) = Sample(frame + d);
+        var (a, sa) = SampleLocal(frame); var (b, sb) = SampleLocal(frame + d);
         return sa != sb || CutsThrough(frame) != CutsThrough(frame + d) ? null : Vector3.Distance(a.Pos, b.Pos) / (d / Fps);
     }
 }

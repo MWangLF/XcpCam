@@ -20,6 +20,8 @@ public sealed class CamTrack
     public CurveObject? FollowCurve;
     /// <summary>Tracking constraints, evaluated after Follow Path in list order.</summary>
     public List<TrackConstraint> TrackConstraints = [];
+    /// <summary>Base coordinate frame (world or actor model transform) for this track's nodes and curves.</summary>
+    public CameraSpace Space = new();
 
     /// <summary>An enabled tracking constraint drives the rotation (node rotation is locked).</summary>
     public bool RotationDriven => TrackConstraints.Any(c => c.Enabled);
@@ -33,6 +35,7 @@ public sealed class CamTrack
         Shots = Shots.Select(s => s.Clone()).ToList(),
         FollowPath = FollowPath?.Clone(), FollowCurve = FollowCurve,
         TrackConstraints = TrackConstraints.Select(c => c.Clone()).ToList(),
+        Space = Space.Clone(),
     };
 }
 
@@ -472,7 +475,7 @@ public sealed class CamTimeline
         do name = I18n.T("core.default_track_name", n++); while(Tracks.Any(t => t.Name == name));
         var used = Tracks.Select(t => t.Color).ToHashSet();
         var color = Palette.FirstOrDefault(c => !used.Contains(c), Palette[Tracks.Count % Palette.Length]);
-        var track = new CamTrack { Name = name, Color = color };
+        var track = new CamTrack { Name = name, Color = color, Space = ActiveTrack.Space.Clone() };
         Tracks.Insert(0, track);
         ActiveTrackIndex = 0;
         return track;

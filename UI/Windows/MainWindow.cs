@@ -145,7 +145,7 @@ public sealed partial class MainWindow : Window, IDisposable
         overlay.Enabled = config.OverlayEnabled; overlay.ShowPath = config.ShowPath; overlay.ShowFrustums = config.ShowFrustums;
         overlay.ShowLabels = config.ShowLabels; overlay.SpeedColors = config.SpeedColors; overlay.FrustumSize = config.FrustumSize;
         _tlw.BeforeTrackEdit = _tl.Snapshot;
-        _curveTool = new CurveTool(_tl, overlay, _gizmo, Nodes.ShotFor, n => Nodes.WriteNodePose(n, true, false, false), _session.SetStatus);
+        _curveTool = new CurveTool(_tl, overlay, _gizmo, bones, Nodes.ShotFor, n => Nodes.WriteNodePose(n, true, false, false), _session.SetStatus);
         _tlw.Curves = _curveTool;
         _constraints = new ConstraintPanel(_tl, bones, _session.SetStatus, _session.Recorder.StartRecording, () => _session.Recorder.IsRecording, _session.Recorder.StopRecording);
         Size = new Vector2(1060, 620);
@@ -652,6 +652,8 @@ public sealed partial class MainWindow : Window, IDisposable
     }
 
     private Quaternion? _groupDragRotation;
+    private bool _spaceScopeProject;
+    private bool _spacePreserveWorld;
 
     public void DrawOverlay()
     {
@@ -676,31 +678,57 @@ public sealed partial class MainWindow : Window, IDisposable
         var group = Nodes.SelectedGroup();
         if(group.Count > 1 && _clientState.IsGPosing)
         {
-            var center = CameraNodeEditor.GroupCenter(group);
-            var basis = _groupDragRotation ?? (sel ?? group[0]).Rot;
-            var proxy = new Keyframe { Pos = center, Rot = basis };
-            bool changed = _gizmo.Draw(proxy, Vector3.Zero, Quaternion.Identity);
-            _groupDragRotation = _gizmo.IsUsing ? proxy.Rot : null;
-            if(_gizmo.DragStarted) _tl.Snapshot();
-            if(changed && _gizmo.Operation == GizmoEditor.Op.Rotate)
+            var firstTrack = _tl.TrackOf(group[0]);
+            bool sameSpace = firstTrack != null && group.All(k => _tl.TrackOf(k)?.Space.SameSpace(firstTrack.Space) == true);
+            if(sameSpace)
             {
-                var delta = Quaternion.Normalize(proxy.Rot * Quaternion.Inverse(basis));
-                Nodes.RotateGroup(group, center, delta);
+                if(!Nodes.TryBasis(firstTrack, out var sharedBasis)) return;
+                var center = CameraNodeEditor.GroupCenter(group);
+                var basis = _groupDragRotation ?? (sel ?? group[0]).Rot;
+                var proxy = new Keyframe { Pos = center, Rot = basis };
+                bool changed = _gizmo.Draw(proxy, sharedBasis.Pos, sharedBasis.Rot);
+                _groupDragRotation = _gizmo.IsUsing ? proxy.Rot : null;
+                if(_gizmo.DragStarted) _tl.Snapshot();
+                if(changed && _gizmo.Operation == GizmoEditor.Op.Rotate)
+                {
+                    var delta = Quaternion.Normalize(proxy.Rot * Quaternion.Inverse(basis));
+                    Nodes.RotateGroup(group, center, delta);
+                }
+                else if(changed) Nodes.MoveGroup(group, proxy.Pos - center);
             }
-            else if(changed) Nodes.MoveGroup(group, proxy.Pos - center);
+            else
+            {
+                if(group.Any(k => !Nodes.TryBasis(_tl.TrackOf(k), out _))) return;
+                var worldCenter = Nodes.GroupWorldCenter(group);
+                var primary = sel ?? group[0];
+                Nodes.TryBasis(_tl.TrackOf(primary), out var primaryBasis);
+                var basis = _groupDragRotation ?? primaryBasis.ToWorldRotation(primary.Rot);
+                var proxy = new Keyframe { Pos = worldCenter, Rot = basis };
+                bool changed = _gizmo.Draw(proxy, Vector3.Zero, Quaternion.Identity);
+                _groupDragRotation = _gizmo.IsUsing ? proxy.Rot : null;
+                if(_gizmo.DragStarted) _tl.Snapshot();
+                if(changed && _gizmo.Operation == GizmoEditor.Op.Rotate)
+                {
+                    var delta = Quaternion.Normalize(proxy.Rot * Quaternion.Inverse(basis));
+                    Nodes.RotateGroupWorld(group, worldCenter, delta);
+                }
+                else if(changed) Nodes.MoveGroupWorld(group, proxy.Pos - worldCenter);
+            }
             if(_gizmo.IsUsing && _gizmo.Limited)
                 _session.SetStatus(I18n.T("status.gizmo_limited", $"{GizmoEditor.MaxRange:0}"), true);
             return;
         }
         if(sel != null && _clientState.IsGPosing)
         {
+            var owner = _tl.TrackOf(sel);
+            if(!Nodes.TryBasis(owner, out var spaceBasis)) return;
             Nodes.RefreshNodePose(sel);
             var prePos = sel.Pos;
             var preRot = sel.Rot;
             // a tracking constraint owns the rotation: the gizmo only moves the node
             var userOp = _gizmo.Operation;
             if(Nodes.RotationLocked(sel) && userOp == GizmoEditor.Op.Rotate) _gizmo.Operation = GizmoEditor.Op.Translate;
-            bool changed = _gizmo.Draw(sel, Vector3.Zero, Quaternion.Identity); // world-space nodes
+            bool changed = _gizmo.Draw(sel, spaceBasis.Pos, spaceBasis.Rot);
             bool translated = _gizmo.Operation == GizmoEditor.Op.Translate, rotated = _gizmo.Operation == GizmoEditor.Op.Rotate;
             _gizmo.Operation = userOp;
             if(_gizmo.DragStarted)
@@ -897,6 +925,8 @@ public sealed partial class MainWindow : Window, IDisposable
     {
         DrawViewportGizmoCard(brio);
         ImGui.Spacing();
+        DrawReferenceSpaceCard(gpose, brio);
+        ImGui.Spacing();
         DrawInspectorCard(gpose, brio);
         ImGui.Spacing();
         using(UiWidgets.Card("np_paths", brio))
@@ -906,6 +936,92 @@ public sealed partial class MainWindow : Window, IDisposable
             _constraints.DrawSummary(_tl.ActiveTrack, brio, IsConstraintsWindowOpen?.Invoke() == true, open => SetConstraintsWindowOpen?.Invoke(open));
         ImGui.Spacing();
         DrawBrioSidebarCard(brio);
+    }
+
+    private void DrawReferenceSpaceCard(bool gpose, bool brio)
+    {
+        float s = XcpStyle.Scale;
+        using var card = UiWidgets.Card("np_space", brio);
+        UiWidgets.SectionHeader(I18n.T("space.card_title"), brio, FontAwesomeIcon.Globe, I18n.T("space.card_help"));
+
+        float availW = UiWidgets.InnerAvailWidth;
+        int scope = _spaceScopeProject ? 1 : 0;
+        if(UiWidgets.Segmented("space_scope", ref scope,
+            [I18n.T("space.scope_track"), I18n.T("space.scope_project")], brio, availW,
+            [I18n.T("space.scope_track_tip"), I18n.T("space.scope_project_tip")]))
+            _spaceScopeProject = scope == 1;
+
+        var activeTrack = _tl.ActiveTrack;
+        var activeSpace = activeTrack.Space;
+        bool projectUniform = _tl.Tracks.All(t => t.Space.SameSpace(activeSpace)) &&
+            _tl.Curves.All(c => c.Space.SameSpace(activeSpace));
+        bool mixed = _spaceScopeProject && !projectUniform;
+
+        void ApplySpace(CameraSpace target)
+        {
+            if(_spaceScopeProject) Nodes.SwitchProjectSpace(target, _spacePreserveWorld);
+            else Nodes.SwitchTrackSpace(activeTrack, target, _spacePreserveWorld);
+        }
+
+        ImGui.Spacing();
+        int mode = mixed ? -1 : (activeSpace.IsActor ? 1 : 0);
+        if(UiWidgets.Segmented("space_mode", ref mode,
+            [I18n.T("space.world"), I18n.T("space.actor")], brio, availW,
+            [I18n.T("space.world_tip"), I18n.T("space.actor_tip")]))
+        {
+            if(mode == 0) ApplySpace(CameraSpace.World());
+            else ApplySpace(activeSpace.IsActor ? activeSpace.Clone() : CameraSpace.Actor());
+        }
+
+        if(mixed)
+        {
+            ImGui.Spacing();
+            UiWidgets.StatusDot(XcpStyle.Info, I18n.T("space.status_mixed"));
+        }
+
+        bool showActorOptions = activeSpace.IsActor || mixed;
+        if(!showActorOptions) return;
+
+        ImGui.Spacing();
+        bool followRot = activeSpace.IsActor ? activeSpace.FollowRotation : true;
+        string actorLabel = activeSpace.IsActor ? CameraComposition.SpaceLabel(activeSpace) : I18n.T("brio.actor_current_gpose");
+        ImGui.SetNextItemWidth(availW);
+        if(ImGui.BeginCombo("##space_actor", actorLabel))
+        {
+            bool isGposeTarget = activeSpace.IsActor && string.IsNullOrEmpty(activeSpace.TargetName);
+            if(ImGui.Selectable($"{I18n.T("brio.actor_current_gpose")}##sp_gpose", isGposeTarget))
+                ApplySpace(CameraSpace.Actor("", -1, followRot));
+            foreach(var (index, name) in _bones.Characters())
+            {
+                bool selected = activeSpace.IsActor && activeSpace.TargetName == name &&
+                    (activeSpace.TargetIndex < 0 || activeSpace.TargetIndex == index);
+                if(ImGui.Selectable($"{name}##sp_{index}", selected))
+                    ApplySpace(CameraSpace.Actor(name, index, followRot));
+            }
+            ImGui.EndCombo();
+        }
+        UiWidgets.Tooltip(I18n.T("space.actor_picker_tip"));
+
+        ImGui.Spacing();
+        float halfW = MathF.Max(64f * s, (availW - 4f * s) * 0.5f);
+        var cell = new Vector2(halfW, 0);
+        if(UiWidgets.TogglePill("sp_rot", I18n.T("space.follow_rot"), followRot,
+            I18n.T("space.follow_rot_tip"), size: cell, brioTheme: brio))
+        {
+            var next = activeSpace.IsActor ? activeSpace.Clone() : CameraSpace.Actor();
+            next.FollowRotation = !followRot;
+            ApplySpace(next);
+        }
+        ImGui.SameLine(0, 4f * s);
+        if(UiWidgets.TogglePill("sp_keep_w", I18n.T("space.preserve_world"), _spacePreserveWorld,
+            I18n.T("space.preserve_world_tip"), size: cell, brioTheme: brio))
+            _spacePreserveWorld = !_spacePreserveWorld;
+
+        if(gpose && activeSpace.IsActor && _bones.Resolve(activeSpace) == null)
+        {
+            ImGui.Spacing();
+            UiWidgets.StatusDot(XcpStyle.Warning, I18n.T("space.actor_unavailable", CameraComposition.SpaceLabel(activeSpace)));
+        }
     }
 
     private void DrawBrioSidebarCard(bool brio)
@@ -1261,13 +1377,19 @@ public sealed partial class MainWindow : Window, IDisposable
         ImGui.TextDisabled(I18n.T("inspector.time_range", group.Min(k => k.Frame), group.Max(k => k.Frame)));
 
         ImGui.Spacing();
-        var center = CameraNodeEditor.GroupCenter(group);
+        var firstTrack = _tl.TrackOf(group[0]);
+        bool sameSpace = firstTrack != null && group.All(k => _tl.TrackOf(k)?.Space.SameSpace(firstTrack.Space) == true);
+        var center = sameSpace ? CameraNodeEditor.GroupCenter(group) : Nodes.GroupWorldCenter(group);
         var pos = center;
         string ctrLbl = I18n.T("inspector.group_center");
         ImGui.SetNextItemWidth(MathF.Max(100f * s, UiWidgets.InnerAvailWidth - ImGui.CalcTextSize(ctrLbl).X - 14f * s));
         bool changed = ImGui.DragFloat3($"{ctrLbl}##grp_pos", ref pos, 0.01f);
         if(ImGui.IsItemActivated()) _tl.Snapshot();
-        if(changed) Nodes.MoveGroup(group, pos - center);
+        if(changed)
+        {
+            if(sameSpace) Nodes.MoveGroup(group, pos - center);
+            else Nodes.MoveGroupWorld(group, pos - center);
+        }
         UiWidgets.Tooltip(I18n.T("inspector.group_center_tip"));
 
         ImGui.Spacing();
@@ -1388,10 +1510,13 @@ public sealed partial class MainWindow : Window, IDisposable
             ImGui.SetNextItemWidth(fieldW);
             positionChanged = ImGui.DragFloat3($"{posLbl}##np", ref pos, 0.01f);
             if(ImGui.IsItemActivated()) _tl.Snapshot();
+            UiWidgets.Tooltip(owner.Space.IsActor
+                ? I18n.T("space.inspector_actor_tip", CameraComposition.SpaceLabel(owner.Space))
+                : I18n.T("space.inspector_world_tip"));
         }
         if(positionChanged)
         {
-            var limited = GizmoEditor.ClampRange(pos);
+            var limited = Nodes.ClampForTrack(owner, pos);
             if(limited != pos) _session.SetStatus(I18n.T("status.pos_limited", $"{GizmoEditor.MaxRange:0}"), true);
             k.Pos = limited; Nodes.WriteNodePose(k, true, false, false);
         }
@@ -1399,7 +1524,8 @@ public sealed partial class MainWindow : Window, IDisposable
         var nodeShot = Nodes.ShotFor(k);
         bool rotationLocked = Nodes.RotationLocked(k), fovLocked = Nodes.FovLocked(k);
         var driven = rotationLocked || fovLocked ? Nodes.ConstrainedNodePose(k) : default;
-        var euler = rotationLocked ? QuatToEulerDeg(driven.Rot) : nodeShot?.NodeEuler(k) ?? QuatToEulerDeg(k.Rot);
+        var drivenRot = rotationLocked && Nodes.TryBasis(owner, out var ownerBasis) ? ownerBasis.ToLocalRotation(driven.Rot) : driven.Rot;
+        var euler = rotationLocked ? QuatToEulerDeg(drivenRot) : nodeShot?.NodeEuler(k) ?? QuatToEulerDeg(k.Rot);
         ImGui.SetNextItemWidth(fieldW);
         ImGui.BeginDisabled(rotationLocked);
         bool rotationChanged = ImGui.DragFloat3($"{rotLbl}##nr", ref euler, 0.25f) && !rotationLocked;

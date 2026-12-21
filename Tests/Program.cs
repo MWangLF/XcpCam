@@ -17,6 +17,7 @@ if(args is ["--render-test", var directory])
 }
 XcpCam.Tests.RenderTests.Run(Check);
 XcpCam.Tests.RenderPhysicsTests.Run(Check);
+XcpCam.Tests.CameraSpaceTests.Run(Check);
 XcpCam.Tests.TransportTests.Run(Check);
 XcpCam.Tests.CurveTests.Run(Check);
 XcpCam.Tests.ShotCurveTests.Run(Check);

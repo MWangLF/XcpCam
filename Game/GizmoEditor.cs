@@ -121,7 +121,9 @@ public sealed unsafe class GizmoEditor
         if(!XcpMath.IsFinite(rel) || !XcpMath.IsFinite(relRot)) return false;
         Limited = false;
         if(Vector3.Distance(rel, key.Pos) > MaxStep) { Limited = true; return false; }
-        var clamped = ClampRange(rel);
+        bool worldSpace = basePos == Vector3.Zero &&
+            (baseRot == Quaternion.Identity || MathF.Abs(Quaternion.Dot(Quaternion.Normalize(baseRot), Quaternion.Identity)) > 1f - 1e-7f);
+        var clamped = worldSpace ? ClampRange(rel) : NodeRange.Clamp(rel);
         Limited = clamped != rel;
         if(Limited && Vector3.DistanceSquared(clamped, key.Pos) < 1e-10f && relRot == key.Rot) return false;
         key.Pos = clamped;

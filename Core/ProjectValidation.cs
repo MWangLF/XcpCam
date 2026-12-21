@@ -17,6 +17,7 @@ internal static class ProjectValidation
         foreach(var curve in state.Curves)
         {
             Unique(curve.Id, ids); objects.Add(curve.Id, curve);
+            Require(curve.Space != null && Enum.IsDefined(curve.Space.Mode), "core.codec.invalid_timeline");
             foreach(var spline in curve.Splines)
             {
                 Require(spline.Resolution is >= 1 and <= 1024 && spline.Order is >= 2 and <= 64, "core.codec.invalid_spline");
@@ -26,6 +27,7 @@ internal static class ProjectValidation
         var nodeIds = new HashSet<Guid>();
         foreach(var track in state.Tracks)
         {
+            Require(track.Space != null && Enum.IsDefined(track.Space.Mode), "core.codec.invalid_timeline");
             var frames = new HashSet<int>(); var owned = new HashSet<Guid>();
             foreach(var node in track.Keys)
             {

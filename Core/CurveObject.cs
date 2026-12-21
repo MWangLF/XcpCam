@@ -235,6 +235,8 @@ public sealed class CurveObject
     public List<Spline> Splines = [];
     /// <summary>Track this curve was generated for (the default node path); null for user curves.</summary>
     public Guid? OwnerTrack;
+    /// <summary>Base coordinate frame (world or actor model transform) for this curve object.</summary>
+    public CameraSpace Space = new();
     public long Revision { get; private set; }
     public void Touch() => Revision++;
 
@@ -242,6 +244,7 @@ public sealed class CurveObject
     {
         var c = (CurveObject)MemberwiseClone();
         c.Splines = Splines.Select(s => s.Clone()).ToList();
+        c.Space = Space.Clone();
         return c;
     }
 

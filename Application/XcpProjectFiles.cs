@@ -26,7 +26,11 @@ internal sealed class XcpProjectFiles(EditorSession session, ITargetManager targ
             {
                 var timeline = ProjectCodec.Decode(file.Project);
                 foreach(var track in timeline.Tracks)
+                {
+                    track.Space.TargetIndex = -1;
                     foreach(var constraint in track.TrackConstraints) constraint.TargetIndex = -1;
+                }
+                foreach(var curve in timeline.Curves) curve.Space.TargetIndex = -1;
                 return new ImportPreview(path, file.Frames, warning, true, timeline,
                     I18n.T("xcp.import.project_details", timeline.Fps, timeline.Length, timeline.Tracks.Count, timeline.AllKeys.Count()));
             }
@@ -84,6 +88,11 @@ internal sealed class XcpProjectFiles(EditorSession session, ITargetManager targ
             if(actor == null || bones.BoneWorld(actor, constraint.Bone, out _) == null)
                 unresolved.Add($"{(constraint.TargetName.Length > 0 ? constraint.TargetName : I18n.T("brio.actor_current_gpose"))} / {constraint.Bone}");
         }
+        foreach(var space in project.Tracks.Select(t => t.Space).Concat(project.Curves.Select(c => c.Space)).Where(s => s.IsActor))
+        {
+            if(bones.Resolve(space) == null)
+                unresolved.Add(CameraComposition.SpaceLabel(space));
+        }
         session.Timeline.ReplaceProject(project);
         session.ImportedProject();
         var message = I18n.T("xcp.import.applied", Path.GetFileName(preview.Path), session.Timeline.Fps, session.Timeline.Length);
@@ -98,6 +107,8 @@ internal sealed class XcpProjectFiles(EditorSession session, ITargetManager targ
         {
             session.RebuildPathIfNeeded();
             if(session.Composition.Composer == null) throw new InvalidOperationException(I18n.T("status.export_need_node"));
+            if(!session.Composition.ActiveSpacesAvailable(out var missing))
+                throw new InvalidOperationException(I18n.T("space.err_missing_actor", missing));
             if(!CameraCapture.TryGetBase(targets, out var pos, out var rot, out _, out var error))
                 throw new InvalidOperationException(I18n.T("status.export_need_target", error));
             var export = session.Composition.ExportComposer(out var warning)!;

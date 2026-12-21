@@ -76,15 +76,17 @@ public sealed class ShotComposer
 
     /// <summary>Any active track has tracking constraints.</summary>
     public bool Tracking => Enumerable.Range(0, _seq.Length).Any(i => _active[i] && _seq[i]?.Tracking == true);
+    /// <summary>Any active track uses an actor reference space.</summary>
+    public bool HasActorSpace => Enumerable.Range(0, _seq.Length).Any(i => _active[i] && _seq[i]?.IsActorSpace == true);
 
     /// <summary>Builds the composer, or null when no active track has nodes. Tracking constraints are only
-    /// evaluated with a <paramref name="targets"/> source.</summary>
-    public static ShotComposer? Create(CamTimeline tl, PathSettings settings, ITrackTargetSource? targets = null)
+    /// evaluated with a <paramref name="targets"/> source; actor spaces require <paramref name="spaces"/>.</summary>
+    public static ShotComposer? Create(CamTimeline tl, PathSettings settings, ITrackTargetSource? targets = null, ICameraSpaceSource? spaces = null)
     {
         int n = tl.Tracks.Count;
         tl.ResolveConstraints();
         var seq = new ShotSequence?[n];
-        for(int i = 0; i < n; i++) seq[i] = ShotSequence.Create(tl.Tracks[i], tl.Fps, targets);
+        for(int i = 0; i < n; i++) seq[i] = ShotSequence.Create(tl.Tracks[i], tl.Fps, targets, spaces);
 
         bool anySolo = Enumerable.Range(0, n).Any(i => tl.Tracks[i].Solo && seq[i] != null);
         var active = new bool[n];
@@ -93,6 +95,15 @@ public sealed class ShotComposer
 
         if(!active.Any(a => a)) return null;
         return new ShotComposer(seq, active, tl.Fps);
+    }
+
+    /// <summary>Resolves the active track's space basis at a frame; returns false if its bound actor is missing.</summary>
+    public bool TrySpaceAt(float frame, out SpaceBasis basis)
+    {
+        var (t, _) = ResolveTrack(frame);
+        var seq = _seq[t]!;
+        if(!seq.TryBasis(out basis)) return false;
+        return seq.TryFollowBasis(out _);
     }
 
     /// <summary>Highest active track covering the frame, or -1.</summary>
@@ -179,10 +190,13 @@ public sealed class ShotComposer
     public float? SpeedAt(float frame)
     {
         float d = Fps / 60f;
-        var a = SampleEx(frame, false);
-        var b = SampleEx(frame + d, false);
-        if(a.track != b.track || a.segment != b.segment || CutFrames.Any(f => f > frame && f <= frame + d)) return null;
-        return Vector3.Distance(a.pose.Pos, b.pose.Pos) / (d / Fps);
+        var a = ResolveTrack(frame);
+        var b = ResolveTrack(frame + d);
+        if(a.track != b.track || CutFrames.Any(f => f > frame && f <= frame + d)) return null;
+        var sa = _seq[a.track]!.SampleLocal(a.at);
+        var sb = _seq[b.track]!.SampleLocal(b.at);
+        if(sa.segment != sb.segment) return null;
+        return Vector3.Distance(sa.pose.Pos, sb.pose.Pos) / (d / Fps);
     }
 
     /// <summary>

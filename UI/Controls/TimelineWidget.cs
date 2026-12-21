@@ -512,9 +512,14 @@ public sealed class TimelineWidget
             float nameW = MathF.Max(46f * s, headerW - 12f * s - (btnSz + 2f * s) * 5f - 6f * s);
 
             ImGui.SetCursorScreenPos(new Vector2(start.X + 10f * s, y + (LaneH - ImGui.GetTextLineHeight()) * 0.5f));
-            if(ImGui.Selectable($"{t.Name}##sel", isActive, ImGuiSelectableFlags.None, new Vector2(nameW, 0)))
+            string displayName = t.Space.IsActor ? $"@{t.Name}" : t.Name;
+            if(ImGui.Selectable($"{displayName}##sel", isActive, ImGuiSelectableFlags.None, new Vector2(nameW, 0)))
                 tl.ActiveTrackIndex = i;
-            UiWidgets.Tooltip(isActive ? I18n.T("timeline.track_active_tip") : I18n.T("timeline.track_select_tip"));
+            string spaceNote = t.Space.IsActor
+                ? I18n.T(t.Space.FollowRotation ? "space.track_tip_actor_rot" : "space.track_tip_actor_pos",
+                    string.IsNullOrEmpty(t.Space.TargetName) ? I18n.T("brio.actor_current_gpose") : t.Space.TargetName)
+                : I18n.T("space.track_tip_world");
+            UiWidgets.Tooltip($"{(isActive ? I18n.T("timeline.track_active_tip") : I18n.T("timeline.track_select_tip"))}\n{spaceNote}");
 
             float bx = start.X + headerW - (btnSz + 2f * s) * 5f - 4f * s;
             ImGui.SetCursorScreenPos(new Vector2(bx, rowMid));

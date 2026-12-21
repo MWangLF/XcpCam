@@ -18,6 +18,7 @@ public sealed class Overlay
     private readonly IGameGui _gui;
     private readonly IClientState _clientState;
     private readonly ITargetManager _targets;
+    private readonly ICameraSpaceSource _spaces;
     private readonly Dictionary<ShotCurves, PathDisplay> _pathCache = new();
     private ShotComposer? _cachedComposer;
     private long _cachedRevision = -1;
@@ -42,9 +43,17 @@ public sealed class Overlay
     /// <summary>Screen position of every node camera drawn this frame, for click picking.</summary>
     public readonly List<(Keyframe Key, Vector2 Screen)> NodeScreens = new();
 
-    public Overlay(IGameGui gui, IClientState clientState, ITargetManager targets)
+    public Overlay(IGameGui gui, IClientState clientState, ITargetManager targets, ICameraSpaceSource spaces)
     {
-        _gui = gui; _clientState = clientState; _targets = targets;
+        _gui = gui; _clientState = clientState; _targets = targets; _spaces = spaces;
+    }
+
+    private bool TryTrackBasis(CamTrack track, out SpaceBasis basis)
+    {
+        if(track.Space.IsWorld) { basis = SpaceBasis.Identity; return true; }
+        if(_spaces.Resolve(track.Space) is { } resolved) { basis = resolved; return true; }
+        basis = SpaceBasis.Identity;
+        return false;
     }
 
     /// <summary>
@@ -62,9 +71,6 @@ public sealed class Overlay
         if(comp != null && comp.TrackCount != tl.Tracks.Count) comp = null;
 
         var dl = ImGui.GetBackgroundDrawList();
-        // node poses and curves are world coordinates
-        var baseRot = Quaternion.Identity;
-        static Vector3 ToWorld(Vector3 world) => world;
 
         // ---- paths, per track / per segment ----
         if(ShowPath && comp != null)
@@ -74,6 +80,7 @@ public sealed class Overlay
             for(int t = comp.TrackCount - 1; t >= 0; t--) // lower tracks first, top track drawn last
             {
                 if(comp.SequenceOf(t) is not { } seq) continue;
+                if(!seq.TryFollowBasis(out var pathBasis)) continue;
                 bool trackActive = comp.IsActive(t);
                 foreach(var seg in seq.Segments)
                 {
@@ -84,8 +91,10 @@ public sealed class Overlay
                         float speed = duration > 1e-6f && !edge.Dashed ? Vector3.Distance(edge.Start.Pos, edge.End.Pos) / duration : 0;
                         uint col = edge.Dashed ? tl.Tracks[t].Color : SpeedColors ? SpeedColor(speed / maxSpeed) : tl.Tracks[t].Color;
                         if(!shown) col = Dim(col);
-                        if(edge.Dashed) DashedLine(dl, ToWorld(edge.Start.Pos), ToWorld(edge.End.Pos), col);
-                        else Line(dl, ToWorld(edge.Start.Pos), ToWorld(edge.End.Pos), col, shown ? 2.5f : 1.2f);
+                        var wa = pathBasis.ToWorldPoint(edge.Start.Pos);
+                        var wb = pathBasis.ToWorldPoint(edge.End.Pos);
+                        if(edge.Dashed) DashedLine(dl, wa, wb, col);
+                        else Line(dl, wa, wb, col, shown ? 2.5f : 1.2f);
                     }
                 }
             }
@@ -93,8 +102,9 @@ public sealed class Overlay
             // a marker at every cut: outgoing pose -> incoming pose
             foreach(int cf in comp.CutFrames)
             {
-                var a = ToWorld(comp.Sample(cf - 1).Pos);
-                var b = ToWorld(comp.Sample(cf).Pos);
+                if(!comp.TrySpaceAt(cf - 1, out _) || !comp.TrySpaceAt(cf, out _)) continue;
+                var a = comp.Sample(cf - 1).Pos;
+                var b = comp.Sample(cf).Pos;
                 int outputTrack = comp.TrackAt(cf);
                 bool alreadyDrawn = comp.SequenceOf(outputTrack)?.Segments.Any(s => Display(s.Curves, tl, comp).Jumps.Any(j => Math.Abs(j.Frame - cf) < .001f)) == true;
                 if(!alreadyDrawn) DashedLine(dl, a, b, 0xC0FFFFFF);
@@ -112,18 +122,26 @@ public sealed class Overlay
             for(int t = 0; t < tl.Tracks.Count; t++)
             {
                 var track = tl.Tracks[t];
+                var seq = comp?.SequenceOf(t);
+                SpaceBasis fallbackBasis = SpaceBasis.Identity;
+                if(seq != null)
+                {
+                    if(!seq.SpaceAvailable) continue;
+                }
+                else if(!TryTrackBasis(track, out fallbackBasis)) continue;
+
                 bool active = comp?.IsActive(t) ?? true;
                 for(int i = 0; i < track.Keys.Count; i++)
                 {
                     var k = track.Keys[i];
                     bool sel = selected != null && ReferenceEquals(k, selected) || tl.SelectedNodes.Contains(k.Id);
                     uint col = sel ? 0xFF00FFFF : active ? track.Color : Dim(track.Color);
-                    var seq = comp?.SequenceOf(t);
-                    var pose = seq == null ? new XcpFrame(k.Pos, k.Rot, k.Fov)
-                        : seq.Constrain(seq.Segments[seq.SegmentAt(k.Frame)].Curves.NodePose(k), k.Frame);
-                    DrawFrustum(dl, ToWorld(pose.Pos), Quaternion.Normalize(baseRot * pose.Rot), pose.Fov, col, sel ? 2.5f : 1.5f);
-                    if(_gui.WorldToScreen(ToWorld(pose.Pos), out var eye) && IsSane(eye)) NodeScreens.Add((k, eye));
-                    if(ShowLabels && _gui.WorldToScreen(ToWorld(pose.Pos), out var sp) && IsSane(sp))
+                    var pose = seq == null
+                        ? fallbackBasis.ToWorld(new XcpFrame(k.Pos, k.Rot, k.Fov))
+                        : seq.Constrain(seq.ToWorld(seq.Segments[seq.SegmentAt(k.Frame)].Curves.NodePose(k)), k.Frame);
+                    DrawFrustum(dl, pose.Pos, Quaternion.Normalize(pose.Rot), pose.Fov, col, sel ? 2.5f : 1.5f);
+                    if(_gui.WorldToScreen(pose.Pos, out var eye) && IsSane(eye)) NodeScreens.Add((k, eye));
+                    if(ShowLabels && _gui.WorldToScreen(pose.Pos, out var sp) && IsSane(sp))
                     {
                         var label = tl.Tracks.Count > 1 ? $"{track.Name} #{i + 1}  F{k.Frame}" : $"#{i + 1}  F{k.Frame}";
                         if(k.CutIn) label += " ✂";
@@ -131,21 +149,22 @@ public sealed class Overlay
                         dl.AddText(sp + new Vector2(7, -19), col, label);
                     }
                 }
-                if(comp?.SequenceOf(t) is { } sequence)
+                if(seq != null)
                 {
                     var drawn = new List<XcpFrame>();
-                    foreach(var segment in sequence.Segments)
-                        foreach(var jump in Display(segment.Curves, tl, comp).Jumps)
+                    foreach(var segment in seq.Segments)
+                        foreach(var jump in Display(segment.Curves, tl, comp!).Jumps)
                             foreach(var item in new[] { (pose: jump.Before, text: I18n.T("overlay.jump_before")), (pose: jump.After, text: I18n.T("overlay.jump_after")) })
                             {
-                                var pose = item.pose;
-                                bool Same(XcpFrame a) => Vector3.DistanceSquared(a.Pos, pose.Pos) < 1e-7f &&
-                                    Math.Abs(Quaternion.Dot(a.Rot, pose.Rot)) > 1 - 1e-6f && Math.Abs(a.Fov - pose.Fov) < 1e-5f;
+                                var localPose = item.pose;
+                                bool Same(XcpFrame a) => Vector3.DistanceSquared(a.Pos, localPose.Pos) < 1e-7f &&
+                                    Math.Abs(Quaternion.Dot(a.Rot, localPose.Rot)) > 1 - 1e-6f && Math.Abs(a.Fov - localPose.Fov) < 1e-5f;
                                 if(drawn.Count >= 128 || drawn.Exists(Same) || track.Keys.Exists(k => segment.Curves.SeededNodes.Contains(k.Id) && Same(segment.Curves.NodePose(k)))) continue;
-                                drawn.Add(pose);
-                                uint color = active && comp.TrackAt(jump.Frame) == t ? track.Color : Dim(track.Color);
-                                DrawFrustum(dl, ToWorld(pose.Pos), Quaternion.Normalize(baseRot * pose.Rot), pose.Fov, color, 1.5f, true);
-                                if(ShowLabels && _gui.WorldToScreen(ToWorld(pose.Pos), out var point) && IsSane(point))
+                                drawn.Add(localPose);
+                                var worldPose = seq.Constrain(seq.ToWorld(localPose), jump.Frame);
+                                uint color = active && comp!.TrackAt(jump.Frame) == t ? track.Color : Dim(track.Color);
+                                DrawFrustum(dl, worldPose.Pos, Quaternion.Normalize(worldPose.Rot), worldPose.Fov, color, 1.5f, true);
+                                if(ShowLabels && _gui.WorldToScreen(worldPose.Pos, out var point) && IsSane(point))
                                     dl.AddText(point + new Vector2(7, 5), color, $"{item.text} F{jump.Frame:0.##}");
                             }
                 }
@@ -159,7 +178,7 @@ public sealed class Overlay
             for(int t = 0; t < comp.TrackCount; t++)
             {
                 if(comp.SequenceOf(t) is not { Tracking: true } seq) continue;
-                bool shown = comp.IsActive(t) && comp.TrackAt(frame) == t;
+                bool shown = comp.IsActive(t) && comp.TrackAt(frame) == t && comp.TrySpaceAt(frame, out _);
                 var eye = shown ? comp.Sample(frame).Pos : (Vector3?)null;
                 foreach(var c in seq.Constraints)
                 {
@@ -181,15 +200,15 @@ public sealed class Overlay
         // ---- playheads ----
         if(comp != null)
         {
-            if(previewFrame is float pf)
+            if(previewFrame is float pf && comp.TrySpaceAt(pf, out _))
             {
                 var s = comp.Sample(pf);
-                DrawFrustum(dl, ToWorld(s.Pos), Quaternion.Normalize(baseRot * s.Rot), s.Fov, 0xFF55FF55, 3f);
+                DrawFrustum(dl, s.Pos, Quaternion.Normalize(s.Rot), s.Fov, 0xFF55FF55, 3f);
             }
-            if(externalFrame is float ef)
+            if(externalFrame is float ef && comp.TrySpaceAt(ef, out _))
             {
                 var s = comp.Sample(ef);
-                DrawFrustum(dl, ToWorld(s.Pos), Quaternion.Normalize(baseRot * s.Rot), s.Fov, 0xFFFF55FF, 2f);
+                DrawFrustum(dl, s.Pos, Quaternion.Normalize(s.Rot), s.Fov, 0xFFFF55FF, 2f);
             }
         }
     }
