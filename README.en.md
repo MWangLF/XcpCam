@@ -13,7 +13,7 @@
   <a href="README.ko.md"><img alt="한국어" src="https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-lightgrey?style=flat-square"></a>
 </p>
 
-> **Current Version: 0.1.0.0**. XcpCam is under active development. Feedback and bug reports are welcome via [GitHub Issues](https://github.com/MWangLF/XcpCam/issues).
+> **Current Version: 0.1.0.4**. XcpCam is under active development. Feedback and bug reports are welcome via [GitHub Issues](https://github.com/MWangLF/XcpCam/issues).
 
 **XcpCam** is a Dalamud plugin for creating and editing cinematic camera paths directly inside FFXIV GPose. Place camera nodes, shape Blender-style 3D curves, and attach bone-tracking constraints on a frame-based multi-track timeline—then export `.xcp` camera files for XAT / Brio or sync live with **Brio**'s Vivacity timeline and character animations.
 
