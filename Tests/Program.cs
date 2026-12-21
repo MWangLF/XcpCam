@@ -28,6 +28,7 @@ XcpCam.Tests.PathDisplayTests.Run(Check);
 XcpCam.Tests.ConstantCutTests.Run(Check);
 XcpCam.Tests.NavigationTests.Run(Check);
 XcpCam.Tests.PathInfluenceTests.Run(Check);
+XcpCam.Tests.NodePathCurveTests.Run(Check);
 XcpCam.Tests.NodeRangeTests.Run(Check);
 XcpCam.Tests.ScaleDragTests.Run(Check);
 XcpCam.Tests.CurveObjectTests.Run(Check);

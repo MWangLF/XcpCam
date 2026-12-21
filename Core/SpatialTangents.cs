@@ -33,7 +33,12 @@ public static class SpatialTangents
                 for(int i = 0; i < run.Count; i++)
                 {
                     var (node,key) = run[i];
-                    if(routine && !space.DirtyTangents.Contains(node.Id)) continue;
+                    // Endpoints have no outer leg; keep their automatic tangent aligned when their only neighbour moves.
+                    bool dirty = !routine
+                        || space.DirtyTangents.Contains(node.Id)
+                        || (i == 0 && run.Count > 1 && space.DirtyTangents.Contains(run[1].node.Id))
+                        || (i == run.Count - 1 && run.Count > 1 && space.DirtyTangents.Contains(run[^2].node.Id));
+                    if(!dirty) continue;
                     if(!explicitEdit && !key.AutomaticTangent || key.Mode is HandleMode.Free or HandleMode.Aligned) continue;
                     if(run.Count == 1) continue;
                     var previous = run[Math.Max(0,i-1)]; var next = run[Math.Min(run.Count-1,i+1)];
@@ -91,7 +96,12 @@ public static class SpatialTangents
             for(int i = 0; i < keys.Count; i++)
             {
                 var (node, kx, ky, kz) = keys[i];
-                if(routine && !space.DirtyTangents.Contains(node.Id)) continue;
+                // Endpoints have no outer leg; refit an automatic endpoint when its neighbour moves so 2-node legs never bow.
+                bool dirty = !routine
+                    || space.DirtyTangents.Contains(node.Id)
+                    || (i == 0 && keys.Count > 1 && space.DirtyTangents.Contains(keys[1].node.Id))
+                    || (i == keys.Count - 1 && keys.Count > 1 && space.DirtyTangents.Contains(keys[^2].node.Id));
+                if(!dirty) continue;
                 if(!explicitEdit && !kx.AutomaticTangent || kx.Mode is HandleMode.Free or HandleMode.Aligned) continue;
                 var type = kx.Mode == HandleMode.Vector ? CurveHandle.Vector : CurveHandle.Auto;
                 // Where the direction is undefined (path folds straight back, or coincident points) Blender keeps

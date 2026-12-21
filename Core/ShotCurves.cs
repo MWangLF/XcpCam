@@ -1091,24 +1091,159 @@ public sealed class ShotCurves
         CurveHandle.Vector => HandleMode.Vector, CurveHandle.Aligned => HandleMode.Aligned, CurveHandle.Free => HandleMode.Free, _ => HandleMode.Auto,
     };
 
+    /// <summary>Node path handle vectors (local offsets), handle mode, and incoming/outgoing segment interpolation.</summary>
+    public readonly record struct NodePathHandles(Vector3 Left, Vector3 Right, CurveHandle Type,
+        CurveInterpolation? LeftInterpolation, CurveInterpolation? RightInterpolation);
+
     /// <summary>The node's path handles as offsets from its path point, and their type (null when not on the node path).</summary>
     public (Vector3 left, Vector3 right, CurveHandle type)? PathHandles(Keyframe node)
+        => NodePathHandleState(node) is { } h ? (h.Left, h.Right, h.Type) : null;
+
+    /// <summary>Detailed node path handle state including incoming/outgoing segment interpolation.</summary>
+    public NodePathHandles? NodePathHandleState(Keyframe node)
     {
         if(Follow != null || PositionKeys(node) is not { } k) return null;
-        return (new Vector3(k.x.Left.Y, k.y.Left.Y, k.z.Left.Y), new Vector3(k.x.Right.Y, k.y.Right.Y, k.z.Right.Y), HandleType(k.x.Mode));
+        int idx = nodes.IndexOf(node);
+        CurveInterpolation? leftInterp = idx > 0 ? NodePathInterpolation(nodes[idx - 1]) : null;
+        CurveInterpolation? rightInterp = idx >= 0 && idx + 1 < nodes.Count ? NodePathInterpolation(node) : null;
+
+        var left = new Vector3(k.x.Left.Y, k.y.Left.Y, k.z.Left.Y);
+        if(leftInterp == CurveInterpolation.Linear && idx > 0 && PositionKeys(nodes[idx - 1]) is { } pk)
+            left = new Vector3((float)(pk.x.Value - k.x.Value) / 3f, (float)(pk.y.Value - k.y.Value) / 3f, (float)(pk.z.Value - k.z.Value) / 3f);
+
+        var right = new Vector3(k.x.Right.Y, k.y.Right.Y, k.z.Right.Y);
+        if(rightInterp == CurveInterpolation.Linear && idx >= 0 && idx + 1 < nodes.Count && PositionKeys(nodes[idx + 1]) is { } nk)
+            right = new Vector3((float)(nk.x.Value - k.x.Value) / 3f, (float)(nk.y.Value - k.y.Value) / 3f, (float)(nk.z.Value - k.z.Value) / 3f);
+
+        return new NodePathHandles(left, right, HandleType(k.x.Mode), leftInterp, rightInterp);
+    }
+
+    /// <summary>Outgoing segment interpolation of <paramref name="node"/> on the node path (null for the last node).</summary>
+    public CurveInterpolation? NodePathInterpolation(Keyframe node)
+    {
+        var interval = Intervals.FirstOrDefault(i => i.StartNodeId == node.Id);
+        if(interval == null) return null;
+        if(ConstantCuts.IsCut(this, interval)) return CurveInterpolation.Constant;
+        if(PositionKeys(node) is not { } k) return null;
+        if(k.x.Interpolation == CurveInterpolation.Linear && k.y.Interpolation == CurveInterpolation.Linear && k.z.Interpolation == CurveInterpolation.Linear)
+            return CurveInterpolation.Linear;
+        if(k.x.Interpolation == CurveInterpolation.Constant && k.y.Interpolation == CurveInterpolation.Constant && k.z.Interpolation == CurveInterpolation.Constant)
+            return CurveInterpolation.Constant;
+        return CurveInterpolation.Bezier;
+    }
+
+    /// <summary>Sets the outgoing segment interpolation of <paramref name="node"/> (Constant maps to a compatible hard cut).</summary>
+    public bool SetNodePathInterpolation(Keyframe node, CurveInterpolation target)
+    {
+        var interval = Intervals.FirstOrDefault(i => i.StartNodeId == node.Id);
+        if(interval == null || nodes.FirstOrDefault(n => n.Id == interval.EndNodeId) is not { } next) return false;
+        if(target == CurveInterpolation.Constant)
+        {
+            ConstantCuts.Set(this, next.Id, true);
+            next.CutIn = true;
+            next.CutAuto = false;
+            CutObserved[next.Id] = true;
+            return true;
+        }
+        bool wasCut = ConstantCuts.IsCut(this, interval) || next.CutIn;
+        if(wasCut)
+        {
+            ConstantCuts.Set(this, next.Id, false);
+            next.CutIn = false;
+            next.CutAuto = false;
+            CutObserved[next.Id] = false;
+        }
+        if(PositionKeys(node) is not { } k) return false;
+        bool changed = wasCut;
+        if(target == CurveInterpolation.Linear)
+        {
+            foreach(var key in new[] { k.x, k.y, k.z })
+                if(key.Interpolation != CurveInterpolation.Linear) { key.Interpolation = CurveInterpolation.Linear; changed = true; }
+        }
+        else
+        {
+            bool fromNonBezier = wasCut || k.x.Interpolation != CurveInterpolation.Bezier || k.y.Interpolation != CurveInterpolation.Bezier || k.z.Interpolation != CurveInterpolation.Bezier;
+            foreach(var key in new[] { k.x, k.y, k.z })
+            {
+                if(key.Interpolation != CurveInterpolation.Bezier) { key.Interpolation = CurveInterpolation.Bezier; changed = true; }
+                if(fromNonBezier) { key.Mode = HandleMode.Auto; key.AutomaticTangent = true; }
+            }
+            if(fromNonBezier)
+            {
+                Space.MarkTangentsDirty(node.Id, 0);
+                Space.MarkTangentsDirty(next.Id, 0);
+            }
+        }
+        if(changed) Space.Touch();
+        return true;
+    }
+
+    internal void SetLastNodePositionInterpolation(Keyframe node, CurveInterpolation target)
+    {
+        if(PositionKeys(node) is not { } k) return;
+        bool changed = false;
+        foreach(var key in new[] { k.x, k.y, k.z })
+            if(key.Interpolation != target) { key.Interpolation = target; changed = true; }
+        if(changed) Space.Touch();
+    }
+
+    internal void UpdateCutRestorePosition(Keyframe node, CurveInterpolation target)
+    {
+        if(PositionKeys(node) is not { } k) return;
+        foreach(var key in new[] { k.x, k.y, k.z })
+            if(CutRestore.ContainsKey(key.Id)) CutRestore[key.Id] = target;
+    }
+
+    private bool ConvertLinearSegmentToBezier(Keyframe startNode)
+    {
+        if(PositionKeys(startNode) is not { } k) return false;
+        bool any = false;
+        foreach(var (ch, key) in new[] { (SpatialChannel.PositionX, k.x), (SpatialChannel.PositionY, k.y), (SpatialChannel.PositionZ, k.z) })
+        {
+            if(key.Interpolation != CurveInterpolation.Linear) continue;
+            Space.Channels[ch].SetInterpolation(key, CurveInterpolation.Bezier);
+            any = true;
+        }
+        return any;
     }
 
     /// <summary>
     /// Drags one handle of the node path (Blender handle rules): an Auto handle turns the pair Aligned, a Vector
-    /// handle becomes Free; an Aligned partner keeps its length and points the opposite way. Handles stay
-    /// at a third of the parameter span horizontally, so the path remains an exact 3D Bezier curve.
+    /// handle becomes Free; an Aligned partner keeps its length and points the opposite way. Dragging a handle on a
+    /// Linear segment converts that segment seamlessly to Bezier (1/3 chord) with Free handles. Handles stay at a
+    /// third of the parameter span horizontally, so the path remains an exact 3D Bezier curve.
     /// </summary>
     public bool SetPathHandle(Keyframe node, bool left, Vector3 offset)
     {
         if(Follow != null || PositionKeys(node) is not { } k || !XcpMath.IsFinite(offset)) return false;
+        if(NodePathHandleState(node) is not { } state) return false;
+        var draggedInterp = left ? state.LeftInterpolation : state.RightInterpolation;
+        var oppositeInterp = left ? state.RightInterpolation : state.LeftInterpolation;
+        if(draggedInterp == CurveInterpolation.Constant) return false;
+
+        if(draggedInterp == CurveInterpolation.Linear)
+        {
+            int idx = nodes.IndexOf(node);
+            if(left)
+            {
+                if(idx <= 0) return false;
+                ConvertLinearSegmentToBezier(nodes[idx - 1]);
+            }
+            else ConvertLinearSegmentToBezier(node);
+
+            foreach(var (key, v) in new[] { (k.x, offset.X), (k.y, offset.Y), (k.z, offset.Z) })
+            {
+                key.Mode = HandleMode.Free; key.AutomaticTangent = false;
+                if(left) key.Left = new Vector2(key.Left.X, v); else key.Right = new Vector2(key.Right.X, v);
+            }
+            Space.Touch();
+            return true;
+        }
+
         var type = HandleType(k.x.Mode);
-        if(type == CurveHandle.Auto) type = CurveHandle.Aligned;
+        if(type == CurveHandle.Auto) type = oppositeInterp is CurveInterpolation.Linear or CurveInterpolation.Constant ? CurveHandle.Free : CurveHandle.Aligned;
         else if(type == CurveHandle.Vector) type = CurveHandle.Free;
+        else if(type == CurveHandle.Aligned && oppositeInterp is CurveInterpolation.Linear or CurveInterpolation.Constant) type = CurveHandle.Free;
         var l = new Vector3(k.x.Left.Y, k.y.Left.Y, k.z.Left.Y); var r = new Vector3(k.x.Right.Y, k.y.Right.Y, k.z.Right.Y);
         if(left) l = offset; else r = offset;
         if(type == CurveHandle.Aligned)
@@ -1129,6 +1264,12 @@ public sealed class ShotCurves
     public bool SetPathHandleType(Keyframe node, CurveHandle type)
     {
         if(Follow != null || PositionKeys(node) is not { } k) return false;
+        if(NodePathHandleState(node) is { } state)
+        {
+            int idx = nodes.IndexOf(node);
+            if(state.LeftInterpolation == CurveInterpolation.Linear && idx > 0) ConvertLinearSegmentToBezier(nodes[idx - 1]);
+            if(state.RightInterpolation == CurveInterpolation.Linear) ConvertLinearSegmentToBezier(node);
+        }
         foreach(var key in new[] { k.x, k.y, k.z }) { key.Mode = Mode(type); key.AutomaticTangent = type is CurveHandle.Auto or CurveHandle.Vector; }
         if(type == CurveHandle.Aligned)
         {
@@ -1229,7 +1370,7 @@ public sealed class ShotCurves
         }
     }
 
-    internal void Bind(List<Keyframe> current)
+    internal void Bind(List<Keyframe> current, CurveInterpolation defaultPath = CurveInterpolation.Bezier)
     {
         nodes = current;
         bool regenerate = Space.IsDefaultPath;
@@ -1251,7 +1392,12 @@ public sealed class ShotCurves
             else if(after != null) parameter = checked(Space.Start - 1000);
             else parameter = Space.Anchors.Count == 0 ? 0 : checked(Space.End + 1000);
             var seed = node.Clone(); seed.Pos -= OffsetAt(node.Frame); // the path point excludes the location offset
-            Space.Seed(seed, parameter); added = true; seeded.Add(node.Id);
+            Space.Seed(seed, parameter, defaultPath); added = true; seeded.Add(node.Id);
+            if(defaultPath == CurveInterpolation.Constant && index > 0 && !node.CutIn && !CutObserved.ContainsKey(node.Id))
+            {
+                node.CutIn = true;
+                node.CutAuto = false;
+            }
         }
         // A new node changes its neighbours' Auto tangents too (an end node becomes interior, a lone
         // node gains a neighbour), so the default path is a true Bezier Auto fit without editing first.
@@ -1498,14 +1644,47 @@ public static class CurveModel
             shot.Name = I18n.T("core.shot_name", g + 1, shot.Start, shot.End);
             shot.HoldRegions = nodes.Where(n => n.HoldFrames > 0).Select(n =>
                 (n.Frame, (int)Math.Min((long)n.Frame + n.HoldFrames, nodes.Where(k => k.Frame > n.Frame).Select(k => k.Frame).DefaultIfEmpty(shot.End).Min()))).ToList();
-            shot.Bind(nodes);
+            shot.Bind(nodes, track.NodePathInterpolation);
             ConstantCuts.Synchronize(shot, nodes);
             SpatialTangents.Apply(shot.Space, nodes);
-            shot.Bind(nodes);
+            shot.Bind(nodes, track.NodePathInterpolation);
             SmoothTiming.Apply(shot);
             shot.UpdateEditorAnchors();
             result.Add(shot);
         }
         track.Shots = result;
+    }
+
+    /// <summary>
+    /// Applies a node-path interpolation mode across an entire track and records it as the default for new nodes.
+    /// Switching between Bezier and Linear preserves existing partial hard cuts while updating their restore target;
+    /// when the whole track is currently Constant (all cuts), switching to Bezier or Linear restores every segment.
+    /// </summary>
+    public static void SetTrackNodePathInterpolation(CamTrack track, CurveInterpolation target, int fps = 30)
+    {
+        Ensure(track, fps);
+        bool allConstant = track.NodePathInterpolation == CurveInterpolation.Constant
+            || (track.Shots.Any(s => s.Intervals.Count > 0)
+                && track.Shots.All(s => s.Intervals.All(i => ConstantCuts.IsCut(s, i))));
+        track.NodePathInterpolation = target;
+        foreach(var shot in track.Shots)
+        {
+            foreach(var interval in shot.Intervals)
+            {
+                var start = track.Keys.FirstOrDefault(k => k.Id == interval.StartNodeId);
+                var end = track.Keys.FirstOrDefault(k => k.Id == interval.EndNodeId);
+                if(start == null || end == null) continue;
+                if(target == CurveInterpolation.Constant)
+                    shot.SetNodePathInterpolation(start, CurveInterpolation.Constant);
+                else if(!allConstant && (ConstantCuts.IsCut(shot, interval) || end.CutIn))
+                    shot.UpdateCutRestorePosition(start, target);
+                else
+                    shot.SetNodePathInterpolation(start, target);
+            }
+            if(target is CurveInterpolation.Bezier or CurveInterpolation.Linear
+                && track.Keys.OrderBy(k => k.Frame).LastOrDefault(k => shot.SeededNodes.Contains(k.Id)) is { } last)
+                shot.SetLastNodePositionInterpolation(last, target);
+        }
+        Ensure(track, fps);
     }
 }

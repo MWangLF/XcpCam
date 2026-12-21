@@ -22,6 +22,8 @@ public sealed class CamTrack
     public List<TrackConstraint> TrackConstraints = [];
     /// <summary>Base coordinate frame (world or actor model transform) for this track's nodes and curves.</summary>
     public CameraSpace Space = new();
+    /// <summary>Default interpolation for newly added node-path segments on this track.</summary>
+    public CurveInterpolation NodePathInterpolation = CurveInterpolation.Bezier;
 
     /// <summary>An enabled tracking constraint drives the rotation (node rotation is locked).</summary>
     public bool RotationDriven => TrackConstraints.Any(c => c.Enabled);
@@ -36,6 +38,7 @@ public sealed class CamTrack
         FollowPath = FollowPath?.Clone(), FollowCurve = FollowCurve,
         TrackConstraints = TrackConstraints.Select(c => c.Clone()).ToList(),
         Space = Space.Clone(),
+        NodePathInterpolation = NodePathInterpolation,
     };
 }
 
@@ -147,6 +150,27 @@ public sealed class CamTimeline
     public IReadOnlyList<Keyframe> Sorted() => Keys.OrderBy(k => k.Frame).ToList();
 
     public CamTrack? TrackOf(Keyframe k) => Tracks.FirstOrDefault(t => t.Keys.Contains(k));
+
+    /// <summary>
+    /// Resolves the existing node under the playhead for hard-cut toggling: prefers a selected node at that frame
+    /// (primary selection first, then topmost selected track), otherwise the topmost track's node at that frame.
+    /// Returns null when no track has a node at the playhead frame.
+    /// </summary>
+    public Keyframe? ResolvePlayheadCutTarget(Keyframe? primarySelection = null)
+    {
+        int frame = (int)MathF.Round(Playhead);
+        Keyframe? topmost = null;
+        Keyframe? selectedMatch = null;
+        foreach(var track in Tracks)
+        {
+            var node = track.Keys.FirstOrDefault(k => k.Frame == frame);
+            if(node == null) continue;
+            topmost ??= node;
+            if(ReferenceEquals(node, primarySelection)) return node;
+            if(selectedMatch == null && SelectedNodes.Contains(node.Id)) selectedMatch = node;
+        }
+        return selectedMatch ?? topmost;
+    }
 
     /// <summary>First node frame over all tracks.</summary>
     public int FirstFrame => !AllKeys.Any() ? 0 : AllKeys.Min(k => k.Frame);
@@ -475,7 +499,7 @@ public sealed class CamTimeline
         do name = I18n.T("core.default_track_name", n++); while(Tracks.Any(t => t.Name == name));
         var used = Tracks.Select(t => t.Color).ToHashSet();
         var color = Palette.FirstOrDefault(c => !used.Contains(c), Palette[Tracks.Count % Palette.Length]);
-        var track = new CamTrack { Name = name, Color = color, Space = ActiveTrack.Space.Clone() };
+        var track = new CamTrack { Name = name, Color = color, Space = ActiveTrack.Space.Clone(), NodePathInterpolation = ActiveTrack.NodePathInterpolation };
         Tracks.Insert(0, track);
         ActiveTrackIndex = 0;
         return track;

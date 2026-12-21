@@ -27,7 +27,7 @@ internal static class ProjectValidation
         var nodeIds = new HashSet<Guid>();
         foreach(var track in state.Tracks)
         {
-            Require(track.Space != null && Enum.IsDefined(track.Space.Mode), "core.codec.invalid_timeline");
+            Require(track.Space != null && Enum.IsDefined(track.Space.Mode) && Enum.IsDefined(track.NodePathInterpolation), "core.codec.invalid_timeline");
             var frames = new HashSet<int>(); var owned = new HashSet<Guid>();
             foreach(var node in track.Keys)
             {

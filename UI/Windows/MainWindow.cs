@@ -105,7 +105,17 @@ public sealed partial class MainWindow : Window, IDisposable
 
     public bool CurveOwnsGizmo => _curveTool.OwnsGizmo;
     public bool GizmoRotateLocked => !_curveTool.OwnsGizmo && _tl.SelectedNodes.Count <= 1 && Selected is { } locked && Nodes.RotationLocked(locked);
-    public bool CanCutAtPlayhead => _clientState.IsGPosing && _tl.Keys.Count > 0;
+    public bool CanCutAtPlayhead => Nodes.PlayheadCutTarget() is { } cutNode
+        ? Nodes.CanToggleCut(cutNode)
+        : _clientState.IsGPosing && _tl.Keys.Count > 0;
+
+    internal string PlayheadCutTooltip(Keyframe cutNode)
+    {
+        if(!Nodes.CanToggleCut(cutNode)) return I18n.T("inspector.cut_first_tip");
+        var owner = _tl.TrackOf(cutNode) ?? _tl.ActiveTrack;
+        int idx = owner.Keys.OrderBy(k => k.Frame).ToList().IndexOf(cutNode) + 1;
+        return I18n.T(cutNode.CutIn ? "timeline.btn_cut_toggle_off_tip" : "timeline.btn_cut_toggle_on_tip", owner.Name, idx, cutNode.Frame);
+    }
     public bool CanDeleteSelection => _curveTool.Selection.Count > 0 || _tl.SelectedNodes.Count > 0 || Selected != null;
 
     public string ToolbarContextHeader
@@ -1237,11 +1247,24 @@ public sealed partial class MainWindow : Window, IDisposable
         ImGui.EndDisabled();
 
         ImGui.SameLine(0, 4f * s);
-        ImGui.BeginDisabled(!gpose || _tl.Keys.Count == 0);
-        if(UiWidgets.IconTextButton("tl_cut", FontAwesomeIcon.Cut, I18n.T("timeline.btn_cut"),
-            I18n.T("timeline.btn_cut_tip"), brioTheme: brio))
-            Nodes.CutAtPlayhead();
-        ImGui.EndDisabled();
+        if(Nodes.PlayheadCutTarget() is { } playheadCutNode)
+        {
+            bool canToggle = Nodes.CanToggleCut(playheadCutNode);
+            ImGui.BeginDisabled(!canToggle);
+            if(UiWidgets.TogglePill("tl_cut", I18n.T("ctx.hard_cut"), playheadCutNode.CutIn,
+                PlayheadCutTooltip(playheadCutNode), FontAwesomeIcon.Cut,
+                activeColor: XcpStyle.PreviewAmber, brioTheme: brio))
+                Nodes.ToggleNodeCut(playheadCutNode);
+            ImGui.EndDisabled();
+        }
+        else
+        {
+            ImGui.BeginDisabled(!gpose || _tl.Keys.Count == 0);
+            if(UiWidgets.IconTextButton("tl_cut", FontAwesomeIcon.Cut, I18n.T("timeline.btn_cut"),
+                I18n.T("timeline.btn_cut_tip"), brioTheme: brio))
+                Nodes.CutAtPlayhead();
+            ImGui.EndDisabled();
+        }
 
         ImGui.SameLine(0, 4f * s);
         var activeSeq = _comp?.SequenceOf(_tl.ActiveTrackIndex);

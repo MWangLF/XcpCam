@@ -370,17 +370,23 @@ internal sealed class CameraNodeEditor(CamTimeline _tl, CameraComposition compos
         setStatus(I18n.T("status.capture_added", _tl.ActiveTrack.Name, frame, _tl.Keys.Count), false);
     }
 
+    /// <summary>Existing node under the current playhead for toggling hard cut (null when playhead is on an empty frame).</summary>
+    public Keyframe? PlayheadCutTarget() => _tl.ResolvePlayheadCutTarget(Selected);
+
     /// <summary>Captures the current camera at the playhead as the start of a new shot (hard cut from the previous node).</summary>
     public bool CanToggleCut(Keyframe node) => _tl.TrackOf(node)?.Keys.Any(k => k.Frame < node.Frame) == true;
 
     public void ToggleNodeCut(Keyframe node)
     {
+        if(!CanToggleCut(node)) return;
         bool cut = !node.CutIn;
         _tl.Snapshot();
         if(ShotFor(node) is { } shot) ConstantCuts.Set(shot, node.Id, cut);
         node.CutIn = cut;
         node.CutAuto = false;
         _tl.Touch();
+        var owner = _tl.TrackOf(node) ?? _tl.ActiveTrack;
+        setStatus(I18n.T(cut ? "status.cut_toggled_on" : "status.cut_toggled_off", owner.Name, node.Frame), false);
     }
 
     public void CutAtPlayhead()

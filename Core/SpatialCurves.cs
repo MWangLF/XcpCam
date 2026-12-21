@@ -57,18 +57,24 @@ public sealed class SpatialCurves
     internal void AddAnchor(Guid id, double position, double rotation, double fov) => Anchors[id] = new()
     { [CameraChannel.Position] = position, [CameraChannel.Rotation] = rotation, [CameraChannel.Fov] = fov };
 
-    internal void Seed(Keyframe node, int parameter)
+    internal void Seed(Keyframe node, int parameter, CurveInterpolation positionInterpolation = CurveInterpolation.Bezier)
     {
         AddAnchor(node.Id, parameter, parameter, parameter);
         var near = new Vector3((float)Channels[SpatialChannel.Yaw].Evaluate(parameter),
             (float)Channels[SpatialChannel.Pitch].Evaluate(parameter), (float)Channels[SpatialChannel.Roll].Evaluate(parameter));
         var e = ShotCurves.Euler(node.Rot, near);
         double[] values = [node.Pos.X, node.Pos.Y, node.Pos.Z, e.X, e.Y, e.Z, node.Fov * 180 / MathF.PI];
+        var posInterp = positionInterpolation == CurveInterpolation.Linear ? CurveInterpolation.Linear : CurveInterpolation.Bezier;
         foreach(var c in Enum.GetValues<SpatialChannel>())
         {
             var curve = Channels[c];
             var key = curve.Keys.FirstOrDefault(k => k.Frame == parameter);
-            if(key == null) { key = new CurveKey { Frame = parameter, NodeId = node.Id, Mode = HandleMode.Auto }; curve.Keys.Add(key); }
+            if(key == null)
+            {
+                var interp = c is SpatialChannel.PositionX or SpatialChannel.PositionY or SpatialChannel.PositionZ ? posInterp : CurveInterpolation.Bezier;
+                key = new CurveKey { Frame = parameter, NodeId = node.Id, Mode = HandleMode.Auto, Interpolation = interp };
+                curve.Keys.Add(key);
+            }
             // Whole-curve refits would reshape neighbouring legs; tangents are fitted per dirty node instead.
             key.Value = values[(int)c]; curve.Sort();
         }

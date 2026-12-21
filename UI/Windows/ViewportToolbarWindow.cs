@@ -171,8 +171,15 @@ public sealed class ViewportToolbarWindow : Window
                 _session.Nodes.CaptureAtPlayhead();
 
             ImGui.SameLine(0, gap);
+            var playheadCutNode = _session.Nodes.PlayheadCutTarget();
             ImGui.BeginDisabled(!_main.CanCutAtPlayhead);
-            if(UiWidgets.IconButton("tb_cut", FontAwesomeIcon.Cut, I18n.T("toolbar.key_cut_tip"), btnSize, subtle: true, brioTheme: brio))
+            if(playheadCutNode != null)
+            {
+                if(UiWidgets.IconButton("tb_cut", FontAwesomeIcon.Cut, _main.PlayheadCutTooltip(playheadCutNode),
+                    btnSize, active: playheadCutNode.CutIn, subtle: true, activeColor: XcpStyle.PreviewAmber, brioTheme: brio))
+                    _session.Nodes.ToggleNodeCut(playheadCutNode);
+            }
+            else if(UiWidgets.IconButton("tb_cut", FontAwesomeIcon.Cut, I18n.T("toolbar.key_cut_tip"), btnSize, subtle: true, brioTheme: brio))
                 _session.Nodes.CutAtPlayhead();
             ImGui.EndDisabled();
 

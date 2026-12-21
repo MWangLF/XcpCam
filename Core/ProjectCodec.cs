@@ -30,7 +30,7 @@ public static class ProjectCodec
     private static readonly Dictionary<Type, string> Members = new()
     {
         [typeof(ProjectEnvelope)] = "Version Fps Length Playhead ActiveTrackIndex PathInfluence SelectedNodes Tracks Curves",
-        [typeof(CamTrack)] = "Name Color Muted Solo Keys Shots FollowPath TrackConstraints Space",
+        [typeof(CamTrack)] = "Name Color Muted Solo Keys Shots FollowPath TrackConstraints Space NodePathInterpolation",
         [typeof(CameraSpace)] = "Mode TargetName TargetIndex FollowRotation",
         [typeof(Keyframe)] = "Id Frame HoldFrames CutIn CutAuto LastGap TimeSec Pos Rot Fov Tangent HoldSec SelfCheckError TargetName BasePos BaseRot",
         [typeof(ShotCurves)] = "Id AnchorNodeId Start End Name Intervals CutRestore CutObserved SeededNodes HoldRegions nodes poses Space PathProgress Offset followCurve EditorMode simpleVisited neutralSimple parameterSimple ManualFactors",
@@ -81,7 +81,8 @@ public static class ProjectCodec
                 else if(member.Set == null && info.Type.GetProperty(name, flags) is { CanWrite: true } property)
                     member.Set = property.SetValue;
                 member.IsRequired = name is not ("Subframe" or "PreserveIntermediateKeys") &&
-                    !(name == "Space" && (info.Type == typeof(CamTrack) || info.Type == typeof(CurveObject)));
+                    !(name == "Space" && (info.Type == typeof(CamTrack) || info.Type == typeof(CurveObject))) &&
+                    !(name == "NodePathInterpolation" && info.Type == typeof(CamTrack));
                 info.Properties.Add(member);
             }
             if(legacy != null && info.Type == typeof(MotionInterval)) AddLegacyProperties(info, legacy);

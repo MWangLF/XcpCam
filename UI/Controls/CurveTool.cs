@@ -41,6 +41,7 @@ public sealed class CurveTool
     public readonly List<(CurveSelection sel, Vector2 screen)> Candidates = [];
     public CurveSelection? Hover;
     private int _handleType = 1;
+    private int _nodePathScope;
 
     public CurveTool(CamTimeline tl, Overlay overlay, GizmoEditor gizmo, ICameraSpaceSource spaces,
         Func<Keyframe, ShotCurves?> shotFor, Action<Keyframe> writeNodePosition, Action<string, bool> status)
@@ -248,15 +249,19 @@ public sealed class CurveTool
         var nodes = PathNodes;
         for(int i = 0; i < nodes.Count; i++)
         {
-            if(ShotOf(nodes[i]) is not { } shot || shot.PathHandles(nodes[i]) is not { } h) continue;
+            if(ShotOf(nodes[i]) is not { } shot || shot.NodePathHandleState(nodes[i]) is not { } h) continue;
             var localCo = shot.NodePose(nodes[i]).Pos;
             var co = basis.ToWorldPoint(localCo);
             bool pointSelected = Selection.Contains(new CurveSelection(0, i));
-            var color = HandleColor(h.type);
             bool first = i == 0, last = i == nodes.Count - 1;
-            foreach(var (part, offset) in new[] { (CurvePart.Left, h.left), (CurvePart.Right, h.right) })
+            foreach(var (part, offset, sideInterp) in new[]
             {
-                if(part == CurvePart.Left && first || part == CurvePart.Right && last) continue;
+                (CurvePart.Left, h.Left, h.LeftInterpolation),
+                (CurvePart.Right, h.Right, h.RightInterpolation),
+            })
+            {
+                if(part == CurvePart.Left && first || part == CurvePart.Right && last || sideInterp == CurveInterpolation.Constant) continue;
+                var color = sideInterp == CurveInterpolation.Linear ? HandleColor(CurveHandle.Vector) : HandleColor(h.Type);
                 var hw = basis.ToWorldPoint(localCo + offset);
                 bool hs = Selection.Contains(new CurveSelection(0, i, part));
                 _overlay.DrawLine(co, hw, color, 1.2f);
@@ -414,8 +419,8 @@ public sealed class CurveTool
             var node = nodes[s.Point];
             if(ShotOf(node) is not { } shot) return basis.ToWorldPoint(node.Pos);
             var co = shot.NodePose(node).Pos;
-            if(s.Part == CurvePart.Point || shot.PathHandles(node) is not { } h) return basis.ToWorldPoint(co);
-            return basis.ToWorldPoint(co + (s.Part == CurvePart.Left ? h.left : h.right));
+            if(s.Part == CurvePart.Point || shot.NodePathHandleState(node) is not { } h) return basis.ToWorldPoint(co);
+            return basis.ToWorldPoint(co + (s.Part == CurvePart.Left ? h.Left : h.Right));
         }
         var center = Selection.Aggregate(Vector3.Zero, (sum, s) => sum + World(s)) / Selection.Count;
         var p = center; var r = Quaternion.Identity; var scale = Vector3.One;
@@ -435,11 +440,13 @@ public sealed class CurveTool
                     node.Pos = actorSpace ? NodeRange.Clamp(next) : GizmoEditor.ClampRange(next);
                     _writeNodePosition(node);
                 }
-                else if(!Selection.Contains(s with { Part = CurvePart.Point }) && shot.PathHandles(node) is { } h)
+                else if(!Selection.Contains(s with { Part = CurvePart.Point }) && shot.NodePathHandleState(node) is { } h)
                 {
                     bool left = s.Part == CurvePart.Left;
-                    shot.SetPathHandle(node, left, (left ? h.left : h.right) + localDelta);
-                    _tl.Touch();
+                    var sideInterp = left ? h.LeftInterpolation : h.RightInterpolation;
+                    if(sideInterp == CurveInterpolation.Constant) continue;
+                    if(shot.SetPathHandle(node, left, (left ? h.Left : h.Right) + localDelta))
+                        _tl.Touch();
                 }
             }
         }
@@ -637,7 +644,7 @@ public sealed class CurveTool
             if(ImGui.Selectable($"{nodePathLabel}##np_nodepath", EditingNodePath,
                 ImGuiSelectableFlags.None, new Vector2(itemW, 0)))
             { CurveId = null; NodePath = true; EditMode = true; Selection.Clear(); }
-            UiWidgets.Tooltip(I18n.T("curve.node_path_tip"));
+            UiWidgets.Tooltip($"{I18n.T("curve.node_path_tip")}\n{I18n.T("curve.node_path_track_default_hint", InterpName(_tl.ActiveTrack.NodePathInterpolation))}");
 
             foreach(var curve in _tl.Curves)
             {
@@ -700,7 +707,7 @@ public sealed class CurveTool
                 : I18n.T("curve.node_path_item", _tl.ActiveTrack.Name);
             if(ImGui.Selectable($"{npLabel}##nodepath", EditingNodePath))
             { CurveId = null; NodePath = true; EditMode = true; Selection.Clear(); }
-            UiWidgets.Tooltip(I18n.T("curve.node_path_tip"));
+            UiWidgets.Tooltip($"{I18n.T("curve.node_path_tip")}\n{I18n.T("curve.node_path_track_default_hint", InterpName(_tl.ActiveTrack.NodePathInterpolation))}");
 
             if(_tl.Curves.Count > 0) ImGui.Separator();
             foreach(var curve in _tl.Curves)
@@ -870,35 +877,136 @@ public sealed class CurveTool
 
     private void DrawNodePathPanel(bool brioTheme)
     {
-        using var card = UiWidgets.Card("node_path_card", brioTheme);
-        UiWidgets.SectionHeader(I18n.T("curve.node_path_title", _tl.ActiveTrack.Name), brioTheme, FontAwesomeIcon.BezierCurve,
-            I18n.T("curve.node_path_help"));
-
-        if(_tl.ActiveTrack.FollowPath != null)
-        {
-            ImGui.TextColored(XcpStyle.Warning, I18n.T("curve.node_path_overridden_warn"));
-            return;
-        }
-
+        var track = _tl.ActiveTrack;
         var nodes = PathNodes;
         var points = Selection.Select(s => s.Point).Where(i => i < nodes.Count)
             .Concat(nodes.Select((n, idx) => (n, idx)).Where(x => _tl.SelectedNodes.Contains(x.n.Id)).Select(x => x.idx))
-            .Distinct().ToList();
-        ImGui.TextDisabled(points.Count == 0 ? I18n.T("curve.node_path_empty_hint") : I18n.T("curve.node_path_selected_count", points.Count));
-        ImGui.Spacing();
-        ImGui.BeginDisabled(points.Count == 0);
-        ImGui.SetNextItemWidth(115f * XcpStyle.Scale);
-        ImGui.Combo("##nodehtype", ref _handleType, I18n.Combo("curve.handle.free", "curve.handle.auto", "curve.handle.vector", "curve.handle.aligned"));
-        ImGui.SameLine();
-        if(ImGui.Button($"{I18n.T("curve.node_path_apply_handle")}##np_apply_h"))
+            .Distinct().Order().ToList();
+
+        using(UiWidgets.Card("node_path_card", brioTheme))
         {
-            _tl.Snapshot();
-            foreach(int i in points) ShotOf(nodes[i])?.SetPathHandleType(nodes[i], (CurveHandle)_handleType);
-            _tl.Touch();
-            _status(I18n.T("curve.node_path_handle_set", points.Count), false);
+            UiWidgets.SectionHeader(I18n.T("curve.node_path_title", track.Name), brioTheme, FontAwesomeIcon.BezierCurve,
+                I18n.T("curve.node_path_help"));
+
+            if(track.FollowPath != null)
+            {
+                ImGui.TextColored(XcpStyle.Warning, I18n.T("curve.node_path_overridden_warn"));
+                return;
+            }
+
+            float availW = UiWidgets.InnerAvailWidth;
+            UiWidgets.Segmented("np_interp_scope", ref _nodePathScope,
+                [I18n.T("curve.node_path_scope_track"), I18n.T("curve.node_path_scope_selected")],
+                brioTheme, availW,
+                [I18n.T("curve.node_path_scope_track_tip"), I18n.T("curve.node_path_scope_selected_tip")]);
+
+            var allOutgoing = nodes
+                .Select(n => (node: n, shot: ShotOf(n), interp: ShotOf(n)?.NodePathInterpolation(n)))
+                .Where(x => x.interp.HasValue).ToList();
+            var selectedOutgoing = points.Select(i => nodes[i])
+                .Select(n => (node: n, shot: ShotOf(n), interp: ShotOf(n)?.NodePathInterpolation(n)))
+                .Where(x => x.interp.HasValue).ToList();
+
+            int activeInterp = -1;
+            bool mixed = false;
+            int cutCount = allOutgoing.Count(x => x.interp == CurveInterpolation.Constant);
+
+            if(_nodePathScope == 0)
+            {
+                if(allOutgoing.Count == 0)
+                    activeInterp = (int)track.NodePathInterpolation;
+                else
+                {
+                    var distinctAll = allOutgoing.Select(x => x.interp!.Value).Distinct().ToList();
+                    if(distinctAll.Count == 1)
+                        activeInterp = (int)distinctAll[0];
+                    else
+                    {
+                        var nonCuts = distinctAll.Where(v => v != CurveInterpolation.Constant).ToList();
+                        if(nonCuts.Count == 1) activeInterp = (int)nonCuts[0];
+                        else mixed = true;
+                    }
+                }
+            }
+            else if(selectedOutgoing.Count > 0)
+            {
+                var distinctSel = selectedOutgoing.Select(x => x.interp!.Value).Distinct().ToList();
+                if(distinctSel.Count == 1) activeInterp = (int)distinctSel[0];
+                else mixed = true;
+            }
+
+            ImGui.Spacing();
+            bool disabled = _nodePathScope == 1 && selectedOutgoing.Count == 0;
+            ImGui.BeginDisabled(disabled);
+            if(UiWidgets.Segmented("np_interp_mode", ref activeInterp,
+                [I18n.T("curve.interp.bezier"), I18n.T("curve.interp.linear"), I18n.T("curve.interp.constant")],
+                brioTheme, availW,
+                [I18n.T("curve.interp.bezier_tip"), I18n.T("curve.interp.linear_tip"), I18n.T("curve.interp.constant_tip")]))
+            {
+                var target = (CurveInterpolation)activeInterp;
+                _tl.Snapshot();
+                if(_nodePathScope == 0)
+                {
+                    CurveModel.SetTrackNodePathInterpolation(track, target, _tl.Fps);
+                    _tl.Touch();
+                    _status(I18n.T("curve.node_path_track_interp_set", track.Name, InterpName(target)), false);
+                }
+                else
+                {
+                    foreach(var (node, shot, _) in selectedOutgoing)
+                        shot?.SetNodePathInterpolation(node, target);
+                    CurveModel.Ensure(track, _tl.Fps);
+                    _tl.Touch();
+                    _status(I18n.T("curve.node_path_nodes_interp_set", selectedOutgoing.Count, InterpName(target)), false);
+                }
+            }
+            ImGui.EndDisabled();
+
+            ImGui.Spacing();
+            if(mixed)
+                UiWidgets.StatusDot(XcpStyle.Info, I18n.T("curve.node_path_interp_mixed"));
+            else if(_nodePathScope == 0)
+            {
+                if(cutCount > 0 && activeInterp != (int)CurveInterpolation.Constant)
+                    ImGui.TextDisabled(I18n.T("curve.node_path_track_cuts_kept", cutCount));
+                else
+                    ImGui.TextDisabled(I18n.T("curve.node_path_track_default_hint", InterpName(track.NodePathInterpolation)));
+            }
+            else if(points.Count == 0)
+                ImGui.TextDisabled(I18n.T("curve.node_path_sel_interp_empty"));
+            else if(selectedOutgoing.Count == 0)
+                ImGui.TextDisabled(I18n.T("curve.node_path_sel_last_only"));
+            else
+                ImGui.TextDisabled(I18n.T("curve.node_path_sel_segments", selectedOutgoing.Count));
         }
-        ImGui.EndDisabled();
+
+        ImGui.Spacing();
+        using(UiWidgets.Card("node_path_handles_card", brioTheme))
+        {
+            UiWidgets.SectionHeader(I18n.T("curve.node_path_handles_title"), brioTheme, FontAwesomeIcon.SlidersH);
+            ImGui.TextDisabled(points.Count == 0 ? I18n.T("curve.node_path_empty_hint") : I18n.T("curve.node_path_selected_count", points.Count));
+            ImGui.Spacing();
+            ImGui.BeginDisabled(points.Count == 0);
+            ImGui.SetNextItemWidth(115f * XcpStyle.Scale);
+            ImGui.Combo("##nodehtype", ref _handleType, I18n.Combo("curve.handle.free", "curve.handle.auto", "curve.handle.vector", "curve.handle.aligned"));
+            ImGui.SameLine();
+            if(ImGui.Button($"{I18n.T("curve.node_path_apply_handle")}##np_apply_h"))
+            {
+                _tl.Snapshot();
+                foreach(int i in points) ShotOf(nodes[i])?.SetPathHandleType(nodes[i], (CurveHandle)_handleType);
+                _tl.Touch();
+                _status(I18n.T("curve.node_path_handle_set", points.Count), false);
+            }
+            ImGui.EndDisabled();
+        }
     }
+
+    private static string InterpName(CurveInterpolation interp) => interp switch
+    {
+        CurveInterpolation.Linear => I18n.T("curve.interp.linear"),
+        CurveInterpolation.Constant => I18n.T("curve.interp.constant"),
+        _ => I18n.T("curve.interp.bezier"),
+    };
 
     private static string TypeName(SplineType t) => t switch { SplineType.Bezier => I18n.T("curve.type.bezier"), SplineType.Nurbs => I18n.T("curve.type.nurbs"), _ => I18n.T("curve.type.poly") };
     private static string SplineSummary(CurveObject c) => c.Splines.Count == 0 ? I18n.T("curve.summary.empty") :
