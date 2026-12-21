@@ -19,6 +19,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool ShowViewportToolbar = false;
     public bool SidebarOpen = true;
     public float SidebarWidth = 290f;
+    public float TimelineHeaderWidth = 196f;
 
     // Fixed bottom mini timeline preferences (position & size are editable only via Settings)
     public bool ShowMiniTimeline = false;

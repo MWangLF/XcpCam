@@ -13,7 +13,7 @@
   <a href="README.ko.md"><img alt="한국어" src="https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-lightgrey?style=flat-square"></a>
 </p>
 
-> **当前版本：0.1.0.4**。插件仍在持续迭代中，欢迎通过 [GitHub Issues](https://github.com/MWangLF/XcpCam/issues) 反馈问题或建议。
+> **当前版本：0.1.0.5**。插件仍在持续迭代中，欢迎通过 [GitHub Issues](https://github.com/MWangLF/XcpCam/issues) 反馈问题或建议。
 
 **XcpCam** 是一款面向 FFXIV GPose 的 Dalamud 运镜编辑插件。在游戏画面中直接摆放和编辑镜头节点、3D 曲线与骨骼追踪约束，配合按帧计时的多轨时间轴与双层曲线编辑器，既可导出兼容 XAT / Brio 的 `.xcp` 相机文件，也能与 **Brio** 的灵动时间轴（Vivacity）和角色动画实时联动。
 

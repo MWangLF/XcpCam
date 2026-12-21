@@ -149,6 +149,70 @@ public static class SpaceTransform
         curve.Touch();
     }
 
+    public static void TranslateCurve(CurveObject curve, Vector3 delta)
+    {
+        if(!XcpMath.IsFinite(delta) || delta.LengthSquared() < 1e-14f) return;
+        curve.Location += delta;
+        curve.Touch();
+    }
+
+    public static void TranslateTrack(CamTrack track, int fps, Vector3 delta)
+    {
+        if(!XcpMath.IsFinite(delta) || delta.LengthSquared() < 1e-14f) return;
+        TransformTrack(track, fps, new SpaceBasis(delta, Quaternion.Identity), SpaceBasis.Identity);
+    }
+
+    public static Vector3 CurveCenter(CurveObject curve)
+    {
+        var points = curve.Splines.SelectMany(s => s.Points).ToList();
+        if(points.Count == 0) return curve.Location;
+        return curve.ToWorld(points.Aggregate(Vector3.Zero, (sum, p) => sum + p.Co) / points.Count);
+    }
+
+    /// <summary>Computes the average position of a track's camera nodes in the track's own reference space.</summary>
+    public static bool TryTrackCenter(CamTrack track, int fps, out Vector3 center)
+    {
+        if(track.Keys.Count == 0) { center = Vector3.Zero; return false; }
+        CurveModel.Ensure(track, fps);
+        var sum = Vector3.Zero;
+        foreach(var key in track.Keys)
+        {
+            var shot = track.Shots.FirstOrDefault(s => s.SeededNodes.Contains(key.Id));
+            sum += shot != null ? shot.NodePose(key).Pos : key.Pos;
+        }
+        center = sum / track.Keys.Count;
+        return true;
+    }
+
+    /// <summary>
+    /// Computes the maximum fraction in [0, 1] of <paramref name="delta"/> that keeps every position inside
+    /// <see cref="NodeRange"/>, preserving rigid-body relative geometry instead of squashing individual nodes.
+    /// </summary>
+    public static float RigidDeltaScale(IReadOnlyList<Vector3> positions, Vector3 delta, bool actorSpace)
+    {
+        if(positions.Count == 0 || !XcpMath.IsFinite(delta) || delta.LengthSquared() < 1e-14f) return 1f;
+        bool Fits(float t)
+        {
+            var step = delta * t;
+            for(int i = 0; i < positions.Count; i++)
+            {
+                var next = positions[i] + step;
+                var clamped = actorSpace ? NodeRange.Clamp(next) : NodeRange.ClampWorld(next);
+                if(Vector3.DistanceSquared(clamped, next) > 1e-8f) return false;
+            }
+            return true;
+        }
+        if(Fits(1f)) return 1f;
+        if(!Fits(0f)) return 0f;
+        float lo = 0f, hi = 1f;
+        for(int i = 0; i < 24; i++)
+        {
+            float mid = (lo + hi) * 0.5f;
+            if(Fits(mid)) lo = mid; else hi = mid;
+        }
+        return lo;
+    }
+
     public static void TransformTrack(CamTrack track, int fps, SpaceBasis oldBasis, SpaceBasis newBasis)
     {
         if(oldBasis.ApproximatelyEquals(newBasis)) return;

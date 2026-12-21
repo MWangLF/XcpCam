@@ -43,6 +43,7 @@ public sealed partial class MainWindow : Window, IDisposable
     private MainTab _activeTab = MainTab.Timeline;
     private IDisposable? _styleScope;
     private bool _sidebarResizing;
+    private bool _headerResizing;
     private int _lastDrawnFrame = -10;
     private bool _forceExpand;
 
@@ -154,6 +155,7 @@ public sealed partial class MainWindow : Window, IDisposable
         NodeRange.MaxRange = config.MovementLimit;
         overlay.Enabled = config.OverlayEnabled; overlay.ShowPath = config.ShowPath; overlay.ShowFrustums = config.ShowFrustums;
         overlay.ShowLabels = config.ShowLabels; overlay.SpeedColors = config.SpeedColors; overlay.FrustumSize = config.FrustumSize;
+        _tlw.HeaderWidth = config.TimelineHeaderWidth > 1f ? config.TimelineHeaderWidth : 196f;
         _tlw.BeforeTrackEdit = _tl.Snapshot;
         _curveTool = new CurveTool(_tl, overlay, _gizmo, bones, Nodes.ShotFor, n => Nodes.WriteNodePose(n, true, false, false), _session.SetStatus);
         _tlw.Curves = _curveTool;
@@ -664,6 +666,7 @@ public sealed partial class MainWindow : Window, IDisposable
     private Quaternion? _groupDragRotation;
     private bool _spaceScopeProject;
     private bool _spacePreserveWorld;
+    private bool _spaceCenterOnActor;
 
     public void DrawOverlay()
     {
@@ -969,8 +972,8 @@ public sealed partial class MainWindow : Window, IDisposable
 
         void ApplySpace(CameraSpace target)
         {
-            if(_spaceScopeProject) Nodes.SwitchProjectSpace(target, _spacePreserveWorld);
-            else Nodes.SwitchTrackSpace(activeTrack, target, _spacePreserveWorld);
+            if(_spaceScopeProject) Nodes.SwitchProjectSpace(target, _spacePreserveWorld, _spaceCenterOnActor);
+            else Nodes.SwitchTrackSpace(activeTrack, target, _spacePreserveWorld, _spaceCenterOnActor);
         }
 
         ImGui.Spacing();
@@ -990,47 +993,90 @@ public sealed partial class MainWindow : Window, IDisposable
         }
 
         bool showActorOptions = activeSpace.IsActor || mixed;
-        if(!showActorOptions) return;
-
-        ImGui.Spacing();
-        bool followRot = activeSpace.IsActor ? activeSpace.FollowRotation : true;
-        string actorLabel = activeSpace.IsActor ? CameraComposition.SpaceLabel(activeSpace) : I18n.T("brio.actor_current_gpose");
-        ImGui.SetNextItemWidth(availW);
-        if(ImGui.BeginCombo("##space_actor", actorLabel))
-        {
-            bool isGposeTarget = activeSpace.IsActor && string.IsNullOrEmpty(activeSpace.TargetName);
-            if(ImGui.Selectable($"{I18n.T("brio.actor_current_gpose")}##sp_gpose", isGposeTarget))
-                ApplySpace(CameraSpace.Actor("", -1, followRot));
-            foreach(var (index, name) in _bones.Characters())
-            {
-                bool selected = activeSpace.IsActor && activeSpace.TargetName == name &&
-                    (activeSpace.TargetIndex < 0 || activeSpace.TargetIndex == index);
-                if(ImGui.Selectable($"{name}##sp_{index}", selected))
-                    ApplySpace(CameraSpace.Actor(name, index, followRot));
-            }
-            ImGui.EndCombo();
-        }
-        UiWidgets.Tooltip(I18n.T("space.actor_picker_tip"));
-
-        ImGui.Spacing();
-        float halfW = MathF.Max(64f * s, (availW - 4f * s) * 0.5f);
-        var cell = new Vector2(halfW, 0);
-        if(UiWidgets.TogglePill("sp_rot", I18n.T("space.follow_rot"), followRot,
-            I18n.T("space.follow_rot_tip"), size: cell, brioTheme: brio))
-        {
-            var next = activeSpace.IsActor ? activeSpace.Clone() : CameraSpace.Actor();
-            next.FollowRotation = !followRot;
-            ApplySpace(next);
-        }
-        ImGui.SameLine(0, 4f * s);
-        if(UiWidgets.TogglePill("sp_keep_w", I18n.T("space.preserve_world"), _spacePreserveWorld,
-            I18n.T("space.preserve_world_tip"), size: cell, brioTheme: brio))
-            _spacePreserveWorld = !_spacePreserveWorld;
-
-        if(gpose && activeSpace.IsActor && _bones.Resolve(activeSpace) == null)
+        if(!showActorOptions)
         {
             ImGui.Spacing();
-            UiWidgets.StatusDot(XcpStyle.Warning, I18n.T("space.actor_unavailable", CameraComposition.SpaceLabel(activeSpace)));
+            if(UiWidgets.TogglePill("sp_center_bind", I18n.T("space.center_on_bind"), _spaceCenterOnActor,
+                I18n.T("space.center_on_bind_tip"), FontAwesomeIcon.Crosshairs, new Vector2(availW, 0), brioTheme: brio))
+                _spaceCenterOnActor = !_spaceCenterOnActor;
+        }
+        else
+        {
+            ImGui.Spacing();
+            bool followRot = activeSpace.IsActor ? activeSpace.FollowRotation : true;
+            string actorLabel = activeSpace.IsActor ? CameraComposition.SpaceLabel(activeSpace) : I18n.T("brio.actor_current_gpose");
+            ImGui.SetNextItemWidth(availW);
+            if(ImGui.BeginCombo("##space_actor", actorLabel))
+            {
+                bool isGposeTarget = activeSpace.IsActor && string.IsNullOrEmpty(activeSpace.TargetName);
+                if(ImGui.Selectable($"{I18n.T("brio.actor_current_gpose")}##sp_gpose", isGposeTarget))
+                    ApplySpace(CameraSpace.Actor("", -1, followRot));
+                foreach(var (index, name) in _bones.Characters())
+                {
+                    bool selected = activeSpace.IsActor && activeSpace.TargetName == name &&
+                        (activeSpace.TargetIndex < 0 || activeSpace.TargetIndex == index);
+                    if(ImGui.Selectable($"{name}##sp_{index}", selected))
+                        ApplySpace(CameraSpace.Actor(name, index, followRot));
+                }
+                ImGui.EndCombo();
+            }
+            UiWidgets.Tooltip(I18n.T("space.actor_picker_tip"));
+
+            ImGui.Spacing();
+            float halfW = MathF.Max(64f * s, (availW - 4f * s) * 0.5f);
+            var cell = new Vector2(halfW, 0);
+            if(UiWidgets.TogglePill("sp_rot", I18n.T("space.follow_rot"), followRot,
+                I18n.T("space.follow_rot_tip"), size: cell, brioTheme: brio))
+            {
+                var next = activeSpace.IsActor ? activeSpace.Clone() : CameraSpace.Actor();
+                next.FollowRotation = !followRot;
+                ApplySpace(next);
+            }
+            ImGui.SameLine(0, 4f * s);
+            if(UiWidgets.TogglePill("sp_keep_w", I18n.T("space.preserve_world"), _spacePreserveWorld,
+                I18n.T("space.preserve_world_tip"), size: cell, brioTheme: brio))
+                _spacePreserveWorld = !_spacePreserveWorld;
+
+            if(gpose && activeSpace.IsActor && _bones.Resolve(activeSpace) == null)
+            {
+                ImGui.Spacing();
+                UiWidgets.StatusDot(XcpStyle.Warning, I18n.T("space.actor_unavailable", CameraComposition.SpaceLabel(activeSpace)));
+            }
+        }
+
+        // ---- Overall position offset for the selected scope (Current Track / Whole Project) ----
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        bool hasCenter = Nodes.TryGetScopeCenter(_spaceScopeProject, out var scopeCenter, out bool isWorldDisplay, out bool missingActor);
+        string posLbl = I18n.T("space.overall_pos");
+        float posFieldW = MathF.Max(100f * s, availW - ImGui.CalcTextSize(posLbl).X - 14f * s);
+        ImGui.SetNextItemWidth(posFieldW);
+        ImGui.BeginDisabled(!hasCenter || (isWorldDisplay && missingActor));
+        var editedCenter = scopeCenter;
+        bool moved = ImGui.DragFloat3($"{posLbl}##sp_overall_pos", ref editedCenter, 0.01f);
+        if(ImGui.IsItemActivated()) _tl.Snapshot();
+        if(moved) Nodes.TranslateScope(_spaceScopeProject, editedCenter - scopeCenter, deltaInWorld: isWorldDisplay, snapshot: false);
+        ImGui.EndDisabled();
+        UiWidgets.Tooltip(!hasCenter
+            ? I18n.T("space.overall_pos_empty_tip")
+            : isWorldDisplay
+                ? I18n.T(_spaceScopeProject ? "space.overall_pos_world_project_tip" : "space.overall_pos_world_track_tip")
+                : I18n.T(_spaceScopeProject ? "space.overall_pos_actor_project_tip" : "space.overall_pos_actor_track_tip"));
+
+        bool canCenterActor = _spaceScopeProject
+            ? _tl.Tracks.Any(t => t.Space.IsActor) || _tl.Curves.Any(c => c.Space.IsActor)
+            : activeSpace.IsActor;
+        if(canCenterActor)
+        {
+            ImGui.Spacing();
+            ImGui.BeginDisabled(!hasCenter || missingActor);
+            if(UiWidgets.IconTextButton("sp_center_now", FontAwesomeIcon.Crosshairs, I18n.T("space.center_now"),
+                I18n.T(_spaceScopeProject ? "space.center_now_project_tip" : "space.center_now_track_tip"),
+                size: new Vector2(availW, 0), brioTheme: brio))
+                Nodes.CenterScopeOnActor(_spaceScopeProject);
+            ImGui.EndDisabled();
         }
     }
 
@@ -1383,6 +1429,16 @@ public sealed partial class MainWindow : Window, IDisposable
         float availH = ImGui.GetContentRegionAvail().Y - 2f * s;
         _tlw.Selected = Selected;
         _tlw.Draw(_tl, _comp, _config.Shortcuts, _overlay.SpeedColors, availH, brio);
+        if(_tlw.HeaderWidthChanged)
+        {
+            _config.TimelineHeaderWidth = _tlw.HeaderWidth;
+            _headerResizing = true;
+        }
+        if(_headerResizing && !_tlw.HeaderResizing && !ImGui.IsMouseDown(ImGuiMouseButton.Left))
+        {
+            _headerResizing = false;
+            SaveConfig();
+        }
         Selected = _tlw.Selected;
         if(_tlw.TracksEdited)
         {

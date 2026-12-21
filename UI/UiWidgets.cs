@@ -368,8 +368,8 @@ public static class UiWidgets
         }
     }
 
-    /// <summary>Vertical draggable splitter between left main view and right N-Panel.</summary>
-    public static bool VerticalSplitter(string id, float height, ref float rightWidth, float minRight, float maxRight, bool brioTheme)
+    /// <summary>Vertical draggable splitter between two side-by-side panes (resizes right pane by default, or left when <paramref name="resizeLeft"/> is true).</summary>
+    public static bool VerticalSplitter(string id, float height, ref float paneWidth, float minWidth, float maxWidth, bool brioTheme, bool resizeLeft = false)
     {
         float w = 6f * Scale;
         var pos = ImGui.GetCursorScreenPos();
@@ -387,10 +387,10 @@ public static class UiWidgets
 
         if(active)
         {
-            float delta = ImGui.GetIO().MouseDelta.X;
+            float delta = ImGui.GetIO().MouseDelta.X / MathF.Max(0.25f, Scale);
             if(MathF.Abs(delta) > 0.01f)
             {
-                rightWidth = Math.Clamp(rightWidth - delta, minRight, maxRight);
+                paneWidth = Math.Clamp(resizeLeft ? paneWidth + delta : paneWidth - delta, minWidth, maxWidth);
                 return true;
             }
         }

@@ -37,8 +37,31 @@ internal sealed class CameraNodeEditor(CamTimeline _tl, CameraComposition compos
     private static bool NeedsConvert(CameraSpace oldSpace, CameraSpace target, bool preserveWorld)
         => oldSpace.IsWorld || target.IsWorld || oldSpace.SameActor(target) || preserveWorld;
 
+    private CurveObject? ExclusiveFollowCurve(CamTrack track, out bool sharedCurve)
+    {
+        sharedCurve = false;
+        if(track.FollowPath is not { } fp || _tl.Curves.FirstOrDefault(c => c.Id == fp.CurveId) is not { } curve)
+            return null;
+        if(_tl.Tracks.Count(t => t.FollowPath?.CurveId == curve.Id) == 1) return curve;
+        sharedCurve = true;
+        return null;
+    }
+
+    private List<Vector3> TrackNodePositions(CamTrack track)
+    {
+        if(track.Keys.Count == 0) return [];
+        CurveModel.Ensure(track, _tl.Fps);
+        var list = new List<Vector3>(track.Keys.Count);
+        foreach(var k in track.Keys)
+        {
+            var shot = track.Shots.FirstOrDefault(s => s.SeededNodes.Contains(k.Id));
+            list.Add(shot != null ? shot.NodePose(k).Pos : k.Pos);
+        }
+        return list;
+    }
+
     /// <summary>Switches one track's base coordinate space (and its exclusive Follow Path curve, if any).</summary>
-    public bool SwitchTrackSpace(CamTrack track, CameraSpace target, bool preserveWorld)
+    public bool SwitchTrackSpace(CamTrack track, CameraSpace target, bool preserveWorld, bool centerOnActor = false)
     {
         if(track.Space.SameSpace(target)) return true;
         if(_spaces.Resolve(target) is not { } newBasis)
@@ -59,27 +82,39 @@ internal sealed class CameraNodeEditor(CamTimeline _tl, CameraComposition compos
             oldBasis = resolved;
         }
 
-        CurveObject? linkedCurve = null;
-        bool sharedCurve = false;
+        var linkedCurve = ExclusiveFollowCurve(track, out bool sharedCurve);
         SpaceBasis oldCurveBasis = SpaceBasis.Identity;
         bool convertCurve = false;
-        if(track.FollowPath is { } fp && _tl.Curves.FirstOrDefault(c => c.Id == fp.CurveId) is { } curve)
+        if(linkedCurve != null)
         {
-            if(_tl.Tracks.Count(t => t.FollowPath?.CurveId == curve.Id) == 1)
+            convertCurve = NeedsConvert(linkedCurve.Space, target, preserveWorld);
+            if(convertCurve)
             {
-                linkedCurve = curve;
-                convertCurve = NeedsConvert(curve.Space, target, preserveWorld);
-                if(convertCurve)
+                if(_spaces.Resolve(linkedCurve.Space) is not { } cb)
                 {
-                    if(_spaces.Resolve(curve.Space) is not { } cb)
-                    {
-                        setStatus(I18n.T("space.err_missing_old_actor", CameraComposition.SpaceLabel(curve.Space)), true);
-                        return false;
-                    }
-                    oldCurveBasis = cb;
+                    setStatus(I18n.T("space.err_missing_old_actor", CameraComposition.SpaceLabel(linkedCurve.Space)), true);
+                    return false;
                 }
+                oldCurveBasis = cb;
             }
-            else sharedCurve = true;
+        }
+
+        bool centered = false;
+        if(centerOnActor && track.Space.IsWorld && target.IsActor)
+        {
+            bool hasCenter = SpaceTransform.TryTrackCenter(track, _tl.Fps, out var worldCenter);
+            if(!hasCenter && linkedCurve != null && linkedCurve.Space.IsWorld)
+            {
+                worldCenter = SpaceTransform.CurveCenter(linkedCurve);
+                hasCenter = true;
+            }
+            if(hasCenter)
+            {
+                var shifted = new SpaceBasis(newBasis.Pos - worldCenter, Quaternion.Identity);
+                oldBasis = shifted;
+                if(linkedCurve != null && linkedCurve.Space.IsWorld) oldCurveBasis = shifted;
+                centered = true;
+            }
         }
 
         _tl.Snapshot();
@@ -94,16 +129,18 @@ internal sealed class CameraNodeEditor(CamTimeline _tl, CameraComposition compos
         _tl.Touch();
 
         string label = CameraComposition.SpaceLabel(target);
-        string msg = convert
-            ? I18n.T("space.status_track_converted", track.Name, label)
-            : I18n.T("space.status_track_applied", track.Name, label);
+        string msg = centered
+            ? I18n.T("space.status_track_centered", track.Name, label)
+            : convert
+                ? I18n.T("space.status_track_converted", track.Name, label)
+                : I18n.T("space.status_track_applied", track.Name, label);
         if(sharedCurve) msg += " " + I18n.T("space.status_shared_curve_kept");
         setStatus(msg, false);
         return true;
     }
 
     /// <summary>Switches every track and curve object in the project to the same base coordinate space.</summary>
-    public bool SwitchProjectSpace(CameraSpace target, bool preserveWorld)
+    public bool SwitchProjectSpace(CameraSpace target, bool preserveWorld, bool centerOnActor = false)
     {
         if(_tl.Tracks.All(t => t.Space.SameSpace(target)) && _tl.Curves.All(c => c.Space.SameSpace(target)))
             return true;
@@ -114,6 +151,30 @@ internal sealed class CameraNodeEditor(CamTimeline _tl, CameraComposition compos
             return false;
         }
 
+        // When centering World -> Actor at project scope, shift all World tracks & curves together by their shared camera center.
+        SpaceBasis? shiftedWorldBasis = null;
+        if(centerOnActor && target.IsActor)
+        {
+            var worldSum = Vector3.Zero;
+            int worldCount = 0;
+            foreach(var track in _tl.Tracks)
+            {
+                if(!track.Space.IsWorld || track.Keys.Count == 0) continue;
+                foreach(var p in TrackNodePositions(track)) { worldSum += p; worldCount++; }
+            }
+            if(worldCount == 0)
+            {
+                foreach(var curve in _tl.Curves)
+                {
+                    if(!curve.Space.IsWorld) continue;
+                    worldSum += SpaceTransform.CurveCenter(curve);
+                    worldCount++;
+                }
+            }
+            if(worldCount > 0)
+                shiftedWorldBasis = new SpaceBasis(newBasis.Pos - worldSum / worldCount, Quaternion.Identity);
+        }
+
         var trackPlans = new List<(CamTrack track, bool convert, SpaceBasis oldBasis)>(_tl.Tracks.Count);
         foreach(var track in _tl.Tracks)
         {
@@ -122,12 +183,15 @@ internal sealed class CameraNodeEditor(CamTimeline _tl, CameraComposition compos
             SpaceBasis oldBasis = SpaceBasis.Identity;
             if(convert && track.Keys.Count > 0)
             {
-                if(_spaces.Resolve(track.Space) is not { } resolved)
+                if(track.Space.IsWorld && shiftedWorldBasis is { } shifted)
+                    oldBasis = shifted;
+                else if(_spaces.Resolve(track.Space) is { } resolved)
+                    oldBasis = resolved;
+                else
                 {
                     setStatus(I18n.T("space.err_missing_old_actor", CameraComposition.SpaceLabel(track.Space)), true);
                     return false;
                 }
-                oldBasis = resolved;
             }
             trackPlans.Add((track, convert, oldBasis));
         }
@@ -140,12 +204,15 @@ internal sealed class CameraNodeEditor(CamTimeline _tl, CameraComposition compos
             SpaceBasis oldBasis = SpaceBasis.Identity;
             if(convert)
             {
-                if(_spaces.Resolve(curve.Space) is not { } resolved)
+                if(curve.Space.IsWorld && shiftedWorldBasis is { } shifted)
+                    oldBasis = shifted;
+                else if(_spaces.Resolve(curve.Space) is { } resolved)
+                    oldBasis = resolved;
+                else
                 {
                     setStatus(I18n.T("space.err_missing_old_actor", CameraComposition.SpaceLabel(curve.Space)), true);
                     return false;
                 }
-                oldBasis = resolved;
             }
             curvePlans.Add((curve, convert, oldBasis));
         }
@@ -166,7 +233,280 @@ internal sealed class CameraNodeEditor(CamTimeline _tl, CameraComposition compos
 
         bool anyApplied = trackPlans.Any(p => !p.convert) || curvePlans.Any(p => !p.convert);
         string label = CameraComposition.SpaceLabel(target);
-        setStatus(I18n.T(anyApplied ? "space.status_project_applied" : "space.status_project_converted", label), false);
+        string msg = shiftedWorldBasis.HasValue
+            ? I18n.T("space.status_project_centered", label)
+            : I18n.T(anyApplied ? "space.status_project_applied" : "space.status_project_converted", label);
+        setStatus(msg, false);
+        return true;
+    }
+
+    /// <summary>
+    /// Computes the overall center position of the current track or entire project for display and translation.
+    /// Uses the shared reference space when uniform, or world space when project tracks use mixed spaces.
+    /// </summary>
+    public bool TryGetScopeCenter(bool wholeProject, out Vector3 center, out bool isWorldDisplay, out bool missingActor)
+    {
+        center = Vector3.Zero;
+        missingActor = false;
+        if(!wholeProject)
+        {
+            var track = _tl.ActiveTrack;
+            isWorldDisplay = track.Space.IsWorld;
+            if(track.Space.IsActor && _spaces.Resolve(track.Space) == null) missingActor = true;
+            if(SpaceTransform.TryTrackCenter(track, _tl.Fps, out center)) return true;
+            var linked = ExclusiveFollowCurve(track, out _);
+            if(linked != null && linked.Space.SameSpace(track.Space))
+            {
+                center = SpaceTransform.CurveCenter(linked);
+                return true;
+            }
+            return false;
+        }
+
+        var tracksWithNodes = _tl.Tracks.Where(t => t.Keys.Count > 0).ToList();
+        var spaces = tracksWithNodes.Select(t => t.Space)
+            .Concat(tracksWithNodes.Count == 0 ? _tl.Curves.Select(c => c.Space) : [])
+            .ToList();
+        if(spaces.Count == 0)
+        {
+            isWorldDisplay = _tl.ActiveTrack.Space.IsWorld;
+            return false;
+        }
+
+        var firstSpace = spaces[0];
+        bool uniform = spaces.All(s => s.SameSpace(firstSpace));
+        if(uniform)
+        {
+            isWorldDisplay = firstSpace.IsWorld;
+            if(firstSpace.IsActor && _spaces.Resolve(firstSpace) == null) missingActor = true;
+            var sum = Vector3.Zero;
+            int count = 0;
+            if(tracksWithNodes.Count > 0)
+            {
+                foreach(var t in tracksWithNodes)
+                    foreach(var p in TrackNodePositions(t)) { sum += p; count++; }
+            }
+            else
+            {
+                foreach(var c in _tl.Curves) { sum += SpaceTransform.CurveCenter(c); count++; }
+            }
+            if(count == 0) return false;
+            center = sum / count;
+            return true;
+        }
+
+        isWorldDisplay = true;
+        var worldSum = Vector3.Zero;
+        int worldCount = 0;
+        if(tracksWithNodes.Count > 0)
+        {
+            foreach(var t in tracksWithNodes)
+            {
+                if(!TryBasis(t, out var basis)) { missingActor = true; return false; }
+                foreach(var p in TrackNodePositions(t)) { worldSum += basis.ToWorldPoint(p); worldCount++; }
+            }
+        }
+        else
+        {
+            foreach(var c in _tl.Curves)
+            {
+                if(_spaces.Resolve(c.Space) is not { } basis) { missingActor = true; return false; }
+                worldSum += basis.ToWorldPoint(SpaceTransform.CurveCenter(c));
+                worldCount++;
+            }
+        }
+        if(worldCount == 0) return false;
+        center = worldSum / worldCount;
+        return true;
+    }
+
+    /// <summary>Rigidly translates all cameras and associated curves in the active track or entire project.</summary>
+    public bool TranslateScope(bool wholeProject, Vector3 delta, bool deltaInWorld, bool snapshot = true)
+    {
+        if(!XcpMath.IsFinite(delta) || delta.LengthSquared() < 1e-14f) return false;
+
+        if(!wholeProject)
+        {
+            var track = _tl.ActiveTrack;
+            var linked = ExclusiveFollowCurve(track, out bool sharedCurve);
+            bool hasNodes = track.Keys.Count > 0;
+            if(!hasNodes && linked == null) return false;
+
+            Vector3 localDelta = delta;
+            if(deltaInWorld && track.Space.IsActor)
+            {
+                if(!TryBasis(track, out var basis))
+                {
+                    setStatus(I18n.T("space.err_missing_actor", CameraComposition.SpaceLabel(track.Space)), true);
+                    return false;
+                }
+                localDelta = basis.ToLocalVector(delta);
+            }
+
+            float scale = hasNodes ? SpaceTransform.RigidDeltaScale(TrackNodePositions(track), localDelta, track.Space.IsActor) : 1f;
+            if(scale < 1f) setStatus(I18n.T("status.group_limited", $"{NodeRange.MaxRange:0}"), true);
+            if(scale <= 1e-6f) return false;
+            var applied = localDelta * scale;
+
+            Vector3? curveDelta = null;
+            if(linked != null)
+            {
+                if(linked.Space.SameSpace(track.Space)) curveDelta = applied;
+                else if(TryBasis(track, out var tb) && _spaces.Resolve(linked.Space) is { } cb)
+                    curveDelta = cb.ToLocalVector(tb.ToWorldVector(applied));
+            }
+
+            if(snapshot) _tl.Snapshot();
+            if(hasNodes) SpaceTransform.TranslateTrack(track, _tl.Fps, applied);
+            if(linked != null && curveDelta is { } cd) SpaceTransform.TranslateCurve(linked, cd);
+            if(Selected is { } sel && _tl.TrackOf(sel) == track) RefreshNodePose(sel);
+            _tl.Touch();
+            if(sharedCurve && scale >= 1f) setStatus(I18n.T("space.status_shared_curve_kept"), false);
+            return true;
+        }
+
+        // Whole project translation: compute per-track / per-curve deltas and apply one unified rigid scale factor.
+        var trackMoves = new List<(CamTrack track, Vector3 localDelta, List<Vector3> positions)>(_tl.Tracks.Count);
+        var curveMoves = new List<(CurveObject curve, Vector3 localDelta)>(_tl.Curves.Count);
+        float minScale = 1f;
+
+        foreach(var track in _tl.Tracks)
+        {
+            if(track.Keys.Count == 0) continue;
+            Vector3 localDelta = delta;
+            if(deltaInWorld && track.Space.IsActor)
+            {
+                if(!TryBasis(track, out var basis))
+                {
+                    setStatus(I18n.T("space.err_missing_actor", CameraComposition.SpaceLabel(track.Space)), true);
+                    return false;
+                }
+                localDelta = basis.ToLocalVector(delta);
+            }
+            var positions = TrackNodePositions(track);
+            minScale = MathF.Min(minScale, SpaceTransform.RigidDeltaScale(positions, localDelta, track.Space.IsActor));
+            trackMoves.Add((track, localDelta, positions));
+        }
+
+        foreach(var curve in _tl.Curves)
+        {
+            Vector3 localDelta = delta;
+            if(deltaInWorld && curve.Space.IsActor)
+            {
+                if(_spaces.Resolve(curve.Space) is not { } basis)
+                {
+                    setStatus(I18n.T("space.err_missing_actor", CameraComposition.SpaceLabel(curve.Space)), true);
+                    return false;
+                }
+                localDelta = basis.ToLocalVector(delta);
+            }
+            curveMoves.Add((curve, localDelta));
+        }
+
+        if(trackMoves.Count == 0 && curveMoves.Count == 0) return false;
+        if(minScale < 1f) setStatus(I18n.T("status.group_limited", $"{NodeRange.MaxRange:0}"), true);
+        if(minScale <= 1e-6f) return false;
+
+        if(snapshot) _tl.Snapshot();
+        foreach(var (curve, localDelta) in curveMoves) SpaceTransform.TranslateCurve(curve, localDelta * minScale);
+        foreach(var (track, localDelta, _) in trackMoves) SpaceTransform.TranslateTrack(track, _tl.Fps, localDelta * minScale);
+        if(Selected is { } selected) RefreshNodePose(selected);
+        _tl.Touch();
+        return true;
+    }
+
+    /// <summary>Offsets the overall camera center of the active track or entire project to its bound actor's origin.</summary>
+    public bool CenterScopeOnActor(bool wholeProject)
+    {
+        if(!wholeProject)
+        {
+            var track = _tl.ActiveTrack;
+            if(!track.Space.IsActor) return false;
+            if(!TryBasis(track, out _))
+            {
+                setStatus(I18n.T("space.err_missing_actor", CameraComposition.SpaceLabel(track.Space)), true);
+                return false;
+            }
+            if(!TryGetScopeCenter(false, out var center, out _, out _))
+            {
+                setStatus(I18n.T("space.err_no_cameras"), true);
+                return false;
+            }
+            if(center.LengthSquared() < 1e-10f)
+            {
+                setStatus(I18n.T("space.status_track_centered", track.Name, CameraComposition.SpaceLabel(track.Space)), false);
+                return true;
+            }
+            if(!TranslateScope(false, -center, deltaInWorld: false, snapshot: true)) return false;
+            setStatus(I18n.T("space.status_track_centered", track.Name, CameraComposition.SpaceLabel(track.Space)), false);
+            return true;
+        }
+
+        var actorTracks = _tl.Tracks.Where(t => t.Space.IsActor).ToList();
+        var actorCurves = _tl.Curves.Where(c => c.Space.IsActor).ToList();
+        if(actorTracks.Count == 0 && actorCurves.Count == 0) return false;
+
+        // Group actor-bound tracks/curves sharing the same reference space so multi-track shots stay aligned.
+        var groups = new List<(CameraSpace space, List<CamTrack> tracks, List<CurveObject> curves)>();
+        void AddToGroup(CameraSpace sp, CamTrack? tr, CurveObject? cv)
+        {
+            var g = groups.FirstOrDefault(x => x.space.SameSpace(sp));
+            if(g.space == null)
+            {
+                g = (sp, [], []);
+                groups.Add(g);
+            }
+            if(tr != null) g.tracks.Add(tr);
+            if(cv != null) g.curves.Add(cv);
+        }
+        foreach(var t in actorTracks) AddToGroup(t.Space, t, null);
+        foreach(var c in actorCurves) AddToGroup(c.Space, null, c);
+
+        var plans = new List<(List<CamTrack> tracks, List<CurveObject> curves, Vector3 delta)>();
+        bool anyContent = false;
+        foreach(var (space, tracks, curves) in groups)
+        {
+            if(_spaces.Resolve(space) == null)
+            {
+                setStatus(I18n.T("space.err_missing_actor", CameraComposition.SpaceLabel(space)), true);
+                return false;
+            }
+            var sum = Vector3.Zero;
+            int count = 0;
+            var allPositions = new List<Vector3>();
+            foreach(var t in tracks)
+                foreach(var p in TrackNodePositions(t)) { sum += p; count++; allPositions.Add(p); }
+            if(count == 0)
+            {
+                foreach(var c in curves) { sum += SpaceTransform.CurveCenter(c); count++; }
+            }
+            if(count == 0) continue;
+            anyContent = true;
+            var delta = -(sum / count);
+            if(delta.LengthSquared() < 1e-10f) continue;
+            float scale = allPositions.Count > 0 ? SpaceTransform.RigidDeltaScale(allPositions, delta, actorSpace: true) : 1f;
+            if(scale <= 1e-6f) continue;
+            plans.Add((tracks, curves, delta * scale));
+        }
+
+        if(!anyContent)
+        {
+            setStatus(I18n.T("space.err_no_cameras"), true);
+            return false;
+        }
+        if(plans.Count > 0)
+        {
+            _tl.Snapshot();
+            foreach(var (tracks, curves, delta) in plans)
+            {
+                foreach(var c in curves) SpaceTransform.TranslateCurve(c, delta);
+                foreach(var t in tracks) SpaceTransform.TranslateTrack(t, _tl.Fps, delta);
+            }
+            if(Selected is { } sel) RefreshNodePose(sel);
+            _tl.Touch();
+        }
+        string label = groups.Count == 1 ? CameraComposition.SpaceLabel(groups[0].space) : I18n.T("space.actor");
+        setStatus(I18n.T("space.status_project_centered", label), false);
         return true;
     }
 

@@ -60,7 +60,11 @@ public sealed class TimelineWidget
     private float RulerH => 23f * XcpStyle.Scale;
     private float OutputH => 15f * XcpStyle.Scale;
     private float NodeR => 7f * XcpStyle.Scale;
-    private float HeaderW => 196f * XcpStyle.Scale;
+    /// <summary>Unscaled width of the left track-header column; draggable via the vertical splitter.</summary>
+    public float HeaderWidth = 196f;
+    public bool HeaderWidthChanged { get; private set; }
+    public bool HeaderResizing { get; private set; }
+    private float HeaderW => HeaderWidth * XcpStyle.Scale;
     private float LaneH = 34f, trackScroll;
     private bool _panning;
 
@@ -68,27 +72,46 @@ public sealed class TimelineWidget
         float viewHeight = 260f, bool brioTheme = true, bool showHeaders = true, float bgAlpha = 1f)
     {
         PlayheadChanged = false; KeysChanged = false; DragStarted = false; TracksEdited = false;
-        CurvePointsClicked = false; NodesClicked = false;
+        CurvePointsClicked = false; NodesClicked = false; HeaderWidthChanged = false; HeaderResizing = false;
         if(Selected != null && tl.SelectedNodes.Count > 0 && !tl.SelectedNodes.Contains(Selected.Id))
             Selected = tl.AllKeys.FirstOrDefault(k => tl.SelectedNodes.Contains(k.Id));
 
         float s = XcpStyle.Scale;
         var start = ImGui.GetCursorScreenPos();
-        float totalW = MathF.Max(showHeaders ? 300f * s : 180f * s, ImGui.GetContentRegionAvail().X);
+        float totalW = MathF.Max(showHeaders ? 340f * s : 180f * s, ImGui.GetContentRegionAvail().X);
         float height = MathF.Max(showHeaders ? 150f * s : 52f * s, viewHeight);
-        float rulerH = RulerH, outputH = OutputH, headerW = showHeaders ? HeaderW : 0f, nodeR = NodeR;
+        float rulerH = RulerH, outputH = OutputH, nodeR = NodeR;
         float topArea = rulerH + outputH + 4f * s;
         float trackHeight = MathF.Max(1f, height - topArea);
         trackScroll = Math.Clamp(trackScroll, 0, Math.Max(0, tl.Tracks.Count * LaneH - trackHeight));
 
-        // ---- track headers (left column) ----
-        if(showHeaders) DrawHeaders(tl, start, height, headerW, rulerH, outputH, topArea, brioTheme);
+        float splitW = showHeaders ? 6f * s : 0f;
+        float headerW = 0f;
+        if(showHeaders)
+        {
+            const float minHeader = 148f;
+            float maxHeader = MathF.Max(minHeader, MathF.Min(420f, (totalW - 140f * s) / MathF.Max(0.25f, s)));
+            HeaderWidth = Math.Clamp(HeaderWidth, minHeader, maxHeader);
+            headerW = HeaderWidth * s;
+            DrawHeaders(tl, start, height, headerW, rulerH, outputH, topArea, brioTheme);
+
+            var splitPos = new Vector2(start.X + headerW, start.Y);
+            ImGui.GetWindowDrawList().AddRectFilled(splitPos, splitPos + new Vector2(splitW, height), XcpStyle.CanvasHeaderBg(brioTheme));
+            ImGui.SetCursorScreenPos(splitPos);
+            if(UiWidgets.VerticalSplitter("##tl_header_split", height, ref HeaderWidth, minHeader, maxHeader, brioTheme, resizeLeft: true))
+            {
+                HeaderWidthChanged = true;
+                headerW = HeaderWidth * s;
+            }
+            HeaderResizing = ImGui.IsItemActive();
+            UiWidgets.Tooltip(I18n.T("timeline.header_split_tip"));
+        }
         int lanes = tl.Tracks.Count;
         if(TracksEdited || (comp != null && comp.TrackCount != lanes)) comp = null;
 
         // ---- timeline area ----
-        var origin = new Vector2(start.X + headerW, start.Y);
-        float width = totalW - headerW;
+        var origin = new Vector2(start.X + headerW + splitW, start.Y);
+        float width = MathF.Max(120f * s, totalW - headerW - splitW);
         ImGui.SetCursorScreenPos(origin);
         var dl = ImGui.GetWindowDrawList();
         var size = new Vector2(width, height);
@@ -474,13 +497,13 @@ public sealed class TimelineWidget
     {
         float s = XcpStyle.Scale;
         var dl = ImGui.GetWindowDrawList();
-        dl.AddRectFilled(start, start + new Vector2(headerW - 1f, height), XcpStyle.CanvasHeaderBg(brioTheme));
-        dl.AddLine(start + new Vector2(headerW - 1f, 0), start + new Vector2(headerW - 1f, height), XcpStyle.CanvasBorder(brioTheme));
+        dl.PushClipRect(start, start + new Vector2(headerW, height), true);
+        dl.AddRectFilled(start, start + new Vector2(headerW, height), XcpStyle.CanvasHeaderBg(brioTheme));
 
         ImGui.SetCursorScreenPos(start + new Vector2(5f * s, 2f * s));
         if(UiWidgets.IconTextButton("add_trk", FontAwesomeIcon.Plus, I18n.T("common.track"),
             I18n.T("timeline.add_track_tip"),
-            size: new Vector2(headerW - 12f * s, rulerH - 4f * s), brioTheme: brioTheme))
+            size: new Vector2(MathF.Max(40f * s, headerW - 10f * s), rulerH - 4f * s), brioTheme: brioTheme))
         {
             BeforeTrackEdit?.Invoke();
             tl.AddTrack(); trackScroll = 0;
@@ -503,25 +526,29 @@ public sealed class TimelineWidget
 
             bool isActive = i == tl.ActiveTrackIndex;
             if(isActive)
-                dl.AddRectFilled(new Vector2(start.X + 1f, y), new Vector2(start.X + headerW - 2f, y + LaneH), XcpStyle.CanvasLaneActive(brioTheme));
+                dl.AddRectFilled(new Vector2(start.X + 1f, y), new Vector2(start.X + headerW - 1f, y + LaneH), XcpStyle.CanvasLaneActive(brioTheme));
             dl.AddRectFilled(new Vector2(start.X + 3f * s, y + 4f * s), new Vector2(start.X + 6.5f * s, y + LaneH - 4f * s), t.Color, 2f * s);
-            dl.AddLine(new Vector2(start.X, y + LaneH), new Vector2(start.X + headerW - 1f, y + LaneH), 0x18FFFFFF);
+            dl.AddLine(new Vector2(start.X, y + LaneH), new Vector2(start.X + headerW, y + LaneH), 0x18FFFFFF);
 
             ImGui.PushID($"trk{i}");
             float rowMid = y + (LaneH - btnSz) * 0.5f;
-            float nameW = MathF.Max(46f * s, headerW - 12f * s - (btnSz + 2f * s) * 5f - 6f * s);
+            float buttonsW = (btnSz + 2f * s) * 5f;
+            float bx = start.X + headerW - buttonsW - 4f * s;
+            float nameX = start.X + 10f * s;
+            float nameW = MathF.Max(18f * s, bx - nameX - 4f * s);
 
-            ImGui.SetCursorScreenPos(new Vector2(start.X + 10f * s, y + (LaneH - ImGui.GetTextLineHeight()) * 0.5f));
+            ImGui.SetCursorScreenPos(new Vector2(nameX, y + (LaneH - ImGui.GetTextLineHeight()) * 0.5f));
             string displayName = t.Space.IsActor ? $"@{t.Name}" : t.Name;
+            dl.PushClipRect(new Vector2(nameX, y), new Vector2(nameX + nameW, y + LaneH), true);
             if(ImGui.Selectable($"{displayName}##sel", isActive, ImGuiSelectableFlags.None, new Vector2(nameW, 0)))
                 tl.ActiveTrackIndex = i;
+            dl.PopClipRect();
             string spaceNote = t.Space.IsActor
                 ? I18n.T(t.Space.FollowRotation ? "space.track_tip_actor_rot" : "space.track_tip_actor_pos",
                     string.IsNullOrEmpty(t.Space.TargetName) ? I18n.T("brio.actor_current_gpose") : t.Space.TargetName)
                 : I18n.T("space.track_tip_world");
             UiWidgets.Tooltip($"{(isActive ? I18n.T("timeline.track_active_tip") : I18n.T("timeline.track_select_tip"))}\n{spaceNote}");
 
-            float bx = start.X + headerW - (btnSz + 2f * s) * 5f - 4f * s;
             ImGui.SetCursorScreenPos(new Vector2(bx, rowMid));
 
             ImGui.BeginDisabled(i == 0);
@@ -561,6 +588,7 @@ public sealed class TimelineWidget
             tl.RemoveTrack(removeIdx);
             TracksEdited = true;
         }
+        dl.PopClipRect();
     }
 
     private static bool ToggleBadge(string label, bool on, Vector4 color, Vector2 size, string tip)
@@ -604,7 +632,7 @@ public sealed class TimelineWidget
 
     public void EnsureVisible(float frame, float width, bool includeHeader = true)
     {
-        float headerW = includeHeader ? HeaderW : 0f;
+        float headerW = includeHeader ? HeaderW + 6f * XcpStyle.Scale : 0f;
         float visible = MathF.Max(20f, (width - headerW) / PixelsPerFrame);
         if(frame < ScrollFrame) ScrollFrame = frame - visible * 0.1f;
         else if(frame > ScrollFrame + visible) ScrollFrame = frame - visible * 0.9f;
@@ -612,7 +640,7 @@ public sealed class TimelineWidget
 
     public void FitAll(CamTimeline tl, float width, bool includeHeader = true)
     {
-        float headerW = includeHeader ? HeaderW : 0f;
+        float headerW = includeHeader ? HeaderW + 6f * XcpStyle.Scale : 0f;
         int span = Math.Max(tl.Length, 30);
         PixelsPerFrame = Math.Clamp((width - headerW - 20f) / span, 0.5f, 30f);
         ScrollFrame = -5f;

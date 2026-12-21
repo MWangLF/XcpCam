@@ -254,5 +254,80 @@ internal static class CameraSpaceTests
             check(legacyDecoded.Tracks[0].Space.IsWorld && legacyDecoded.Curves[0].Space.IsWorld,
                 "space: ProjectCodec loads legacy V2 payloads without Space as World");
         }
+
+        // 8. World -> Actor with center-on-actor shifts camera center to actor origin while keeping Bezier shape
+        {
+            var tl = new CamTimeline();
+            var k0 = new Keyframe { Frame = 0, Pos = new Vector3(100, 10, 50), Rot = Quaternion.CreateFromYawPitchRoll(0.3f, 0.05f, 0f), Fov = 0.78f };
+            var k1 = new Keyframe { Frame = 30, Pos = new Vector3(104, 13, 52), Rot = Quaternion.CreateFromYawPitchRoll(0.7f, -0.1f, 0.04f), Fov = 0.85f };
+            var k2 = new Keyframe { Frame = 60, Pos = new Vector3(108, 10, 48), Rot = Quaternion.CreateFromYawPitchRoll(1.1f, 0.02f, -0.05f), Fov = 0.72f };
+            tl.ActiveTrack.Keys.AddRange([k0, k1, k2]);
+            CurveModel.Ensure(tl.ActiveTrack, tl.Fps);
+            tl.ActiveTrack.Shots[0].SetPathHandle(k1, left: false, new Vector3(1.5f, 2.0f, -1.2f));
+
+            check(SpaceTransform.TryTrackCenter(tl.ActiveTrack, tl.Fps, out var worldCenter)
+                && Vector3.Distance(worldCenter, new Vector3(104, 11, 50)) < 1e-4f,
+                "space: TryTrackCenter computes exact camera center");
+
+            var beforeComp = ShotComposer.Create(tl, new PathSettings())!;
+            var beforeSamples = Enumerable.Range(0, 31).Select(i => beforeComp.Sample(i * 2)).ToArray();
+
+            var actorPos = new Vector3(-20, 3, 15);
+            var actorRot = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(0.8f, 0f, 0f));
+            var actorBasis = new SpaceBasis(actorPos, actorRot);
+            var source = new FuncCameraSpaceSource(s => s.TargetName == "Bob" ? actorBasis : null);
+
+            var shift = actorPos - worldCenter;
+            SpaceTransform.TransformTrack(tl.ActiveTrack, tl.Fps, new SpaceBasis(shift, Quaternion.Identity), actorBasis);
+            tl.ActiveTrack.Space = CameraSpace.Actor("Bob", -1, followRotation: true);
+
+            check(SpaceTransform.TryTrackCenter(tl.ActiveTrack, tl.Fps, out var localCenter)
+                && localCenter.Length() < 1e-4f,
+                $"space: World->Actor center-on-actor puts local center at origin (len={localCenter.Length():G3})");
+
+            var afterComp = ShotComposer.Create(tl, new PathSettings(), null, source)!;
+            float maxShiftErr = 0f;
+            float minRotDot = 1f;
+            for(int i = 0; i <= 30; i++)
+            {
+                var p = afterComp.Sample(i * 2);
+                maxShiftErr = MathF.Max(maxShiftErr, Vector3.Distance(beforeSamples[i].Pos + shift, p.Pos));
+                minRotDot = MathF.Min(minRotDot, MathF.Abs(Quaternion.Dot(beforeSamples[i].Rot, p.Rot)));
+            }
+            check(maxShiftErr < 1e-3f && minRotDot > 0.999f,
+                $"space: World->Actor center-on-actor preserves Bezier shape & rotation (posErr={maxShiftErr:G3}, rotDot={minRotDot:G6})");
+
+            // Rigid translation in actor local space shifts every sample rigidly
+            var localDelta = new Vector3(0.5f, 1.4f, -0.8f);
+            var expectedWorldDelta = actorBasis.ToWorldVector(localDelta);
+            SpaceTransform.TranslateTrack(tl.ActiveTrack, tl.Fps, localDelta);
+            check(SpaceTransform.TryTrackCenter(tl.ActiveTrack, tl.Fps, out var shiftedCenter)
+                && Vector3.Distance(shiftedCenter, localDelta) < 1e-4f,
+                "space: TranslateTrack moves track center by exact local delta");
+
+            var movedComp = ShotComposer.Create(tl, new PathSettings(), null, source)!;
+            float maxMoveErr = 0f;
+            for(int i = 0; i <= 30; i++)
+            {
+                var p = movedComp.Sample(i * 2);
+                maxMoveErr = MathF.Max(maxMoveErr, Vector3.Distance(beforeSamples[i].Pos + shift + expectedWorldDelta, p.Pos));
+            }
+            check(maxMoveErr < 1e-3f, $"space: TranslateTrack preserves Bezier curve across all frames (err={maxMoveErr:G3})");
+        }
+
+        // 9. RigidDeltaScale clamps whole-group translation uniformly without squashing relative geometry
+        {
+            float savedLimit = NodeRange.MaxRange;
+            try
+            {
+                NodeRange.MaxRange = 10f;
+                Vector3[] pts = [new(0, 0, 0), new(6, 0, 0)];
+                float scale = SpaceTransform.RigidDeltaScale(pts, new Vector3(8, 0, 0), actorSpace: true);
+                check(MathF.Abs(scale - 0.5f) < 1e-4f, $"space: RigidDeltaScale clamps uniformly to boundary (scale={scale:G5})");
+                float okScale = SpaceTransform.RigidDeltaScale(pts, new Vector3(2, 0, 0), actorSpace: true);
+                check(MathF.Abs(okScale - 1f) < 1e-6f, "space: RigidDeltaScale keeps in-bounds delta unchanged");
+            }
+            finally { NodeRange.MaxRange = savedLimit; }
+        }
     }
 }
